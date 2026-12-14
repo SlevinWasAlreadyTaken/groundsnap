@@ -1,0 +1,7 @@
+{
+  "sources": [
+    { "id": "proton", "label": "Proton", "kind": "ics", "url": "env:PROTON_ICS_URL", "color": "#6d4aff" },
+    { "id": "gmail-perso", "label": "Gmail (personal)", "kind": "ics", "url": "env:GMAIL_1_ICS_URL", "color": "#1a73e8" },
+    { "id": "gmail-work", "label": "Gmail (work)", "kind": "ics", "url": "env:GMAIL_2_ICS_URL", "color": "#0b8043" }
+  ]
+}

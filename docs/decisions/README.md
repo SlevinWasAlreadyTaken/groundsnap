@@ -5,6 +5,7 @@ Status: `proposed`, `accepted` or `superseded`.
 
 | # | Decision | Status |
 |---|---|---|
-| 0001 | [Proton read-only for the MVP](0001-proton-read-only-mvp.md) | proposed |
+| 0001 | [Proton read-only for the MVP](0001-proton-read-only-mvp.md) | accepted |
+| 0002 | [TypeScript with a ports-and-adapters core](0002-typescript-hexagonal.md) | accepted |
 
-Still open (see the spec): licence and business model, hosting for individuals, name, widget spec format, companion app stack, server tech stack.
+Still open (see the spec): licence and business model, hosting for individuals, name, widget spec format, companion app stack, connector contract format (OpenAPI / JSON Schema).

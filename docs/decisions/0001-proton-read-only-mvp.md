@@ -1,6 +1,6 @@
 # 0001 — Proton read-only for the MVP
 
-Status: proposed
+Status: accepted
 
 ## Context
 

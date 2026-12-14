@@ -5,3 +5,6 @@ data/
 .DS_Store
 *.bundle
 *.zip
+node_modules/
+dist/
+config/sources.json

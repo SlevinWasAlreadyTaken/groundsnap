@@ -1,0 +1,11 @@
+services:
+  hub:
+    build: .
+    env_file: .env
+    ports: ["127.0.0.1:8080:8080"]   # local only; expose through a reverse proxy or tunnel
+    volumes:
+      - ./config:/config:ro
+      - hub-data:/data
+    restart: unless-stopped
+volumes:
+  hub-data:
