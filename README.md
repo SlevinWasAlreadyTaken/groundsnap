@@ -1,6 +1,6 @@
 # GroundSnap
 
-*GroundSnap: ground your AI agents and widgets in your own data, on your own server. Any client snaps in through MCP or the widget API. Privacy is the default, not a feature.*
+*GroundSnap: one self-hosted server that plugs in your calendars, mail, fitness or company tools and lets widgets, dashboards and AI agents snap on through MCP or a widget API. For makers who like to self-host and build, and for small businesses that want to connect their tools without sending data to another cloud. Privacy is built in by default, not sold as a feature.*
 
 
 One server you run yourself that gathers your own data (calendars, mail, activity, files) and exposes it to the apps, widgets and AI assistants you choose, through scoped, revocable, audited connections. Your data, your keys, your off switch.
