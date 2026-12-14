@@ -30,7 +30,7 @@ const result = (value: unknown) => ({
 });
 
 export function buildMcpServer(deps: McpDeps, principal: Principal): McpServer {
-  const server = new McpServer({ name: "contextgate", version: "0.1.0" });
+  const server = new McpServer({ name: "groundsnap", version: "0.1.0" });
   const audit = (action: string, detail?: Record<string, unknown>) =>
     deps.audit.record({ at: deps.clock.now(), clientId: principal.clientId, action, ...(detail ? { detail } : {}) });
 

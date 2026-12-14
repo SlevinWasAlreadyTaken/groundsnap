@@ -1,6 +1,6 @@
 # Project memory for Claude
 
-ContextGate (working name; a self-hosted privacy platform): a server the owner runs, which merges their own data (calendars first) and exposes it to AI agents (MCP) and widgets through scoped, revocable, audited access. Spec: `docs/spec.md`. Decisions: `docs/decisions/`. Architecture: `docs/architecture.md`.
+GroundSnap (a self-hosted platform that grounds AI agents and widgets in the owner's data): a server the owner runs, which merges their own data (calendars first) and exposes it to AI agents (MCP) and widgets through scoped, revocable, audited access. Spec: `docs/spec.md`. Decisions: `docs/decisions/`. Architecture: `docs/architecture.md`.
 
 ## Current state (MVP, phase 1 "calendar hub")
 
@@ -33,5 +33,5 @@ Next, in order:
 
 ## Environment notes
 
-- Remote: private GitHub repo `SlevinWasAlreadyTaken/contextgate`, branch `main`. Push there.
-- The old repo `SlevinWasAlreadyTaken/self-hosted-privacy-platform` holds the same history up to the rename; it is no longer used (the user may archive or delete it).
+- Remote: private GitHub repo `SlevinWasAlreadyTaken/groundsnap`, branch `main`. Push there.
+- The old repos `self-hosted-privacy-platform` and `contextgate` hold earlier copies of the same history and are no longer used (the user may archive or delete them).

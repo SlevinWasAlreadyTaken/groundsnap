@@ -2,7 +2,7 @@
 
 > Source: Claude Doc "Self-hosted privacy platform — notes & spec" (2026-12-14), imported as-is.
 >
-> The project is now called **ContextGate** (chosen 2026-12-14). This file keeps the original title.
+> The project is now called **GroundSnap** (chosen 2026-12-14). This file keeps the original title.
 > This file is now the reference copy; change it through pull requests.
 
 ## Vision

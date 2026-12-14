@@ -1,6 +1,6 @@
-# ContextGate
+# GroundSnap
 
-*ContextGate: a self-hosted privacy platform. Your data stays on your server; ContextGate controls the flow and the consent, so AI agents and widgets only get the context you allow.*
+*GroundSnap: ground your AI agents and widgets in your own data, on your own server. Any client snaps in through MCP or the widget API. Privacy is the default, not a feature.*
 
 
 One server you run yourself that gathers your own data (calendars, mail, activity, files) and exposes it to the apps, widgets and AI assistants you choose, through scoped, revocable, audited connections. Your data, your keys, your off switch.
