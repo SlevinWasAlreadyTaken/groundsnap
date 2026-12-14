@@ -33,4 +33,4 @@ Next, in order:
 
 ## Environment notes
 
-- No GitHub remote yet; the repo is local only. The user downloads ZIP / git bundle backups.
+- Remote: private GitHub repo `SlevinWasAlreadyTaken/self-hosted-privacy-platform`, branch `main`. Push there; local ZIP / bundle backups are no longer needed.
