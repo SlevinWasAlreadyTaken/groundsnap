@@ -1,6 +1,6 @@
 # Project memory for Claude
 
-GroundSnap (a self-hosted platform that grounds AI agents and widgets in the owner's data): a server the owner runs, which merges their own data (calendars first) and exposes it to AI agents (MCP) and widgets through scoped, revocable, audited access. Spec: `docs/spec.md`. Decisions: `docs/decisions/`. Architecture: `docs/architecture.md`.
+GroundSnap (a self-hosted gateway that connects AI agents, dashboards and widgets to tools no official connector covers; business-first, individuals second): a server the owner runs, which merges their own data (calendars first) and exposes it to AI agents (MCP) and widgets through scoped, revocable, audited access. Spec: `docs/spec.md`. Decisions: `docs/decisions/`. Architecture: `docs/architecture.md`.
 
 ## Current state (MVP, phase 1 "calendar hub")
 
@@ -16,7 +16,8 @@ Done:
 Next, in order (agreed with the user 2026-12-14):
 2. Mail source via Proton Mail Bridge (IMAP), with optional Claude extraction of Leboncoin / Jinka / Trainline alert emails.
 3. "Morning" widget combining calendar, media and mail, with an optional Claude summary line.
-4. Later: Google Calendar API source, web dashboard, Claude iPhone widget (needs the server reachable over https, e.g. a tunnel).
+4. Teams (positioning is business-first, decision 0006): sign-in with company accounts (OIDC: Google Workspace, Microsoft Entra), per-person data access, write actions with human approval, Postgres.
+5. Later: Google Calendar API source, web dashboard, Claude iPhone widget (needs the server reachable over https, e.g. a tunnel).
 
 ## Conventions
 

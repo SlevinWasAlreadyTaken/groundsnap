@@ -1,9 +1,23 @@
 # GroundSnap
 
-*GroundSnap: one self-hosted server that plugs in your calendars, mail, fitness or company tools and lets widgets, dashboards and AI agents snap on through MCP or a widget API. For makers who like to self-host and build, and for small businesses that want to connect their tools without sending data to another cloud. Privacy is built in by default, not sold as a feature.*
+*GroundSnap: a self-hosted gateway that connects AI agents, dashboards and widgets to the tools no official connector will ever cover: internal apps, private APIs and business data. One server you control, with scoped access, revocation and an audit log.*
 
+## Why
 
-One server you run yourself that gathers your own data (calendars, mail, activity, files) and exposes it to the apps, widgets and AI assistants you choose, through scoped, revocable, audited connections. Your data, your keys, your off switch.
+AI assistants only reach the tools that have a connector. Most of a company's tools never will: an ERP, an in-house database, ticketing on its own servers, an old internal API. Meanwhile each employee wires AI to tools their own way, and nobody can see or revoke it in one place.
+
+GroundSnap sits between those tools and every client:
+
+- **Reach the long tail.** A plugin is one small file: connecting a business tool is a day's work. See [docs/plugins.md](docs/plugins.md).
+- **One place for access.** Credentials stay on the server. Each AI client or screen gets read scopes per data domain, can be revoked in one click, and every call is logged.
+- **Send less.** Feeds are synced into snapshots, so an agent can get a summary instead of a raw table.
+- **No AI lock-in.** The same MCP endpoint serves Claude, other agents and local models; screens and widgets use the same data through a widget API.
+
+To be clear about privacy: once an AI reads data, it goes to that AI's provider, whatever the connector. GroundSnap does not change that; it controls *what* leaves, *who* asked, and lets you cut it off.
+
+**Open core.** The gateway is open source. A Pro offer for companies is planned: sign-in with company accounts (Google Workspace, Microsoft), per-person access, write actions with approval, Postgres and backups, isolated and signed plugins, support and managed hosting.
+
+**Also for individuals.** The same server runs at home in one container, for your own calendars, feeds and widgets.
 
 - Specification: [docs/spec.md](docs/spec.md)
 - Architecture (ports and adapters): [docs/architecture.md](docs/architecture.md)
