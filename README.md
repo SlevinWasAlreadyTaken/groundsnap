@@ -1,6 +1,7 @@
-# Self-hosted privacy platform
+# ContextKeeper
 
-*Working name — to be decided.*
+*ContextKeeper: a self-hosted privacy platform. Your data stays in your own keep; AI agents and widgets only see the context you allow.*
+
 
 One server you run yourself that gathers your own data (calendars, mail, activity, files) and exposes it to the apps, widgets and AI assistants you choose, through scoped, revocable, audited connections. Your data, your keys, your off switch.
 

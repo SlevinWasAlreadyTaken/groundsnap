@@ -1,6 +1,6 @@
 # Project memory for Claude
 
-Self-hosted privacy platform: a server the owner runs, which merges their own data (calendars first) and exposes it to AI agents (MCP) and widgets through scoped, revocable, audited access. Spec: `docs/spec.md`. Decisions: `docs/decisions/`. Architecture: `docs/architecture.md`.
+ContextKeeper (working name; a self-hosted privacy platform): a server the owner runs, which merges their own data (calendars first) and exposes it to AI agents (MCP) and widgets through scoped, revocable, audited access. Spec: `docs/spec.md`. Decisions: `docs/decisions/`. Architecture: `docs/architecture.md`.
 
 ## Current state (MVP, phase 1 "calendar hub")
 
@@ -34,3 +34,4 @@ Next, in order:
 ## Environment notes
 
 - Remote: private GitHub repo `SlevinWasAlreadyTaken/self-hosted-privacy-platform`, branch `main`. Push there; local ZIP / bundle backups are no longer needed.
+- The GitHub repo still has the old name; the user will rename it to `contextkeeper` in GitHub settings (Claude cannot: repo settings writes are blocked). GitHub redirects the old URL; then update the remote with `git remote set-url origin https://github.com/SlevinWasAlreadyTaken/contextkeeper`.
