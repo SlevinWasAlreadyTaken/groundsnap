@@ -10,9 +10,26 @@ const sourceSchema = z.object({
   color: z.string().optional(),
 });
 
-const fileSchema = z.object({ sources: z.array(sourceSchema) });
+const feedSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]+$/),
+  label: z.string().min(1),
+  /** Plugin id, e.g. "youtube", "anilist", "spotify". */
+  plugin: z.string().regex(/^[a-z0-9-]+$/),
+  color: z.string().optional(),
+  refreshMinutes: z.number().int().min(1).optional(),
+  /** Plugin options. Any string "env:VAR_NAME" is read from the environment. */
+  options: z.record(z.string(), z.unknown()).default({}),
+});
+
+const fileSchema = z.object({
+  sources: z.array(sourceSchema).default([]),
+  feeds: z.array(feedSchema).default([]),
+  /** Extra plugin modules (paths or package names). They run with the server's rights. */
+  plugins: z.array(z.string().min(1)).default([]),
+});
 
 export type SourceConfig = z.infer<typeof sourceSchema>;
+export type FeedConfig = z.infer<typeof feedSchema>;
 
 export interface AppConfig {
   port: number;
@@ -25,6 +42,8 @@ export interface AppConfig {
   /** Express "trust proxy" value when behind a tunnel or reverse proxy (e.g. "loopback", 1). */
   trustProxy?: string | number | boolean;
   sources: SourceConfig[];
+  feeds: FeedConfig[];
+  plugins: string[];
 }
 
 function parsePublicUrl(raw: string | undefined, port: number): URL {
@@ -43,12 +62,22 @@ function parseTrustProxy(raw: string | undefined): string | number | boolean | u
   return /^\d+$/.test(raw) ? Number(raw) : raw;
 }
 
-function resolveSecret(value: string): string {
+function resolveSecret(value: string, env: NodeJS.ProcessEnv): string {
   if (!value.startsWith("env:")) return value;
   const name = value.slice(4);
-  const resolved = process.env[name];
+  const resolved = env[name];
   if (!resolved) throw new Error(`Environment variable ${name} is not set`);
   return resolved;
+}
+
+/** Resolves "env:VAR" strings anywhere inside a JSON value. */
+export function resolveSecrets(value: unknown, env: NodeJS.ProcessEnv = process.env): unknown {
+  if (typeof value === "string") return resolveSecret(value, env);
+  if (Array.isArray(value)) return value.map((v) => resolveSecrets(v, env));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolveSecrets(v, env)]));
+  }
+  return value;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -65,6 +94,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     publicUrl: parsePublicUrl(env.PUBLIC_URL, port),
     ownerPassword,
     ...(trustProxy !== undefined ? { trustProxy } : {}),
-    sources: file.sources.map((s) => ({ ...s, url: resolveSecret(s.url) })),
+    sources: file.sources.map((s) => ({ ...s, url: resolveSecret(s.url, env) })),
+    feeds: file.feeds.map((f) => ({ ...f, options: resolveSecrets(f.options, env) as Record<string, unknown> })),
+    plugins: file.plugins,
   };
 }

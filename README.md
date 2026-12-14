@@ -11,7 +11,11 @@ One server you run yourself that gathers your own data (calendars, mail, activit
 
 ## Status
 
-MVP in progress: single-user **calendar hub**. Proton and Gmail calendars merged read-only, exposed as MCP tools for Claude and as a widget data feed.
+MVP in progress, single user:
+
+- **Calendars:** Proton and Gmail merged read-only.
+- **Feeds from plugins:** YouTube (latest videos), AniList (next anime episodes), Spotify (now playing). Write your own: [docs/plugins.md](docs/plugins.md).
+- **Clients:** Claude and other AI agents over MCP with OAuth 2.1; widgets and screens over a widget API with device tokens.
 
 ## Run it
 
@@ -32,6 +36,8 @@ curl -H "Authorization: Bearer gs_dt_..." localhost:8080/widgets/agenda-today/da
 ```
 
 Every client and device token can be revoked from the admin page, and every call is logged there.
+
+**Add feeds.** Under `feeds` in `config/sources.json`; see [docs/plugins.md](docs/plugins.md). Spotify needs a one-time **Connect** on the admin page.
 
 How access works: [docs/decisions/0004-oauth-authorization-server.md](docs/decisions/0004-oauth-authorization-server.md).
 

@@ -80,8 +80,21 @@ export interface AdminView {
   clients: StoredClient[];
   devices: TokenRecord[];
   audit: AuditEntry[];
+  feeds?: FeedRow[];
   newDeviceToken?: { label: string; token: string };
 }
+
+export interface FeedRow {
+  id: string;
+  label: string;
+  plugin: string;
+  domain: string;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+  setup?: { connected: boolean; detail?: string };
+}
+
+const isoWhen = (iso: string | null) => (iso ? esc(iso.replace("T", " ").slice(0, 16)) : "never");
 
 export function adminPage(v: AdminView, allScopes: readonly Scope[]): string {
   const clients = v.clients.length
@@ -124,11 +137,30 @@ export function adminPage(v: AdminView, allScopes: readonly Scope[]): string {
         .join("")}</table>`
     : `<p class="muted">No call yet.</p>`;
 
+  const feedRows = v.feeds ?? [];
+  const feeds = feedRows.length
+    ? `<table><tr><th>Feed</th><th>Last sync</th><th>State</th></tr>${feedRows
+        .map((f) => {
+          const setup = f.setup
+            ? f.setup.connected
+              ? `<span class="muted">connected</span> · <a href="/plugins/${encodeURIComponent(f.id)}/connect">reconnect</a>`
+              : `<a href="/plugins/${encodeURIComponent(f.id)}/connect"><b>Connect</b></a><br><span class="muted">${esc(f.setup.detail ?? "")}</span>`
+            : "";
+          const state = f.setup && !f.setup.connected ? "" : f.lastError ? `<span style="color:#A3261C">${esc(f.lastError)}</span>` : f.lastSuccessAt ? "ok" : "";
+          return `<tr><td><b>${esc(f.label)}</b> <span class="muted">${esc(f.plugin)} · ${esc(f.domain)}</span></td><td>${isoWhen(
+            f.lastSuccessAt,
+          )}</td><td>${[state, setup].filter(Boolean).join("<br>")}</td></tr>`;
+        })
+        .join("")}</table>
+<form method="post" action="/admin/feeds/sync" style="margin-top:12px"><button class="secondary">Sync all now</button></form>`
+    : `<p class="muted">No feed configured. Add one under "feeds" in config/sources.json (see docs/plugins.md).</p>`;
+
   return layout(
     "Admin",
     `<h1>GroundSnap admin</h1>
 <form method="post" action="/admin/logout" style="float:right;margin-top:-36px"><button class="secondary">Sign out</button></form>
 <h2>Connected applications</h2><div class="card">${clients}</div>
+<h2>Feeds</h2><div class="card">${feeds}</div>
 <h2>Device tokens</h2>
 <p class="muted">For widgets and screens that cannot open a sign-in page, such as an iPhone widget or an e-ink display.</p>
 ${fresh}

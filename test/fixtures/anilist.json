@@ -1,0 +1,5 @@
+{"data":{"MediaListCollection":{"lists":[{"entries":[
+ {"progress":9,"media":{"id":101,"siteUrl":"https://anilist.co/anime/101","episodes":12,"title":{"romaji":"Tesuto Anime","english":"Test Anime"},"coverImage":{"medium":"https://img.example/101.jpg"},"nextAiringEpisode":{"airingAt":1797436800,"episode":11}}},
+ {"progress":3,"media":{"id":202,"siteUrl":"https://anilist.co/anime/202","episodes":null,"title":{"romaji":"Nagai Shiriizu","english":null},"coverImage":null,"nextAiringEpisode":{"airingAt":1798041600,"episode":4}}},
+ {"progress":24,"media":{"id":303,"siteUrl":"https://anilist.co/anime/303","episodes":24,"title":{"romaji":"Owatta","english":"Finished Show"},"coverImage":null,"nextAiringEpisode":null}}
+]}]}}}

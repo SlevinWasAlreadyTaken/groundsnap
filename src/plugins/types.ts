@@ -1,0 +1,91 @@
+/**
+ * The plugin contract. A plugin adds one kind of feed source (YouTube, AniList, Spotify, a mailbox...)
+ * and, optionally, widgets that show it and an account-connection flow.
+ *
+ * Built-in plugins live in src/plugins/<id>/. Community plugins are ES modules whose default export
+ * is a GroundSnapPlugin, listed under "plugins" in config/sources.json. A plugin runs inside the
+ * server with its rights: only install plugins whose code you trust. See docs/plugins.md.
+ */
+import type { Router, RequestHandler } from "express";
+import type { z } from "zod";
+import type { FeedDescriptor, FeedDomain, FeedService, FeedSource } from "../core/feeds.js";
+import type { Clock } from "../core/ports.js";
+import type { WidgetProvider } from "../core/widgets.js";
+
+/** Plugin API version. Bumped on breaking changes; a plugin declares the one it was written for. */
+export const PLUGIN_API_VERSION = 1;
+
+/** Small persistent key-value store, namespaced per feed instance (e.g. a refresh token). */
+export interface PluginStore {
+  get(key: string): Promise<string | undefined>;
+  set(key: string, value: string): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
+export interface PluginContext {
+  /** fetch, injectable so tests never touch the network. */
+  fetch: typeof fetch;
+  clock: Clock;
+  store: PluginStore;
+  /** Public origin of the server, for OAuth redirect URIs. */
+  publicUrl: URL;
+  log: (message: string) => void;
+}
+
+export interface FeedInstance<Options> {
+  id: string;
+  label: string;
+  color?: string;
+  refreshMinutes: number;
+  options: Options;
+}
+
+export interface WidgetContext {
+  feeds: FeedService;
+  clock: Clock;
+  /** This plugin's configured instances. */
+  instances: FeedDescriptor[];
+}
+
+/** Optional account connection (OAuth with the outside service), shown on the admin page. */
+export interface PluginSetup<Options> {
+  /** Whether the instance is ready to sync, for the admin page. */
+  status(instance: FeedInstance<Options>, ctx: PluginContext): Promise<{ connected: boolean; detail?: string }>;
+  /**
+   * Routes mounted under /plugins/<instance id>/. `requireOwner` protects owner-only routes.
+   * A route named "connect" is linked from the admin page.
+   */
+  routes(router: Router, instance: FeedInstance<Options>, ctx: PluginContext, requireOwner: RequestHandler): void;
+}
+
+export interface GroundSnapPlugin<Options = unknown> {
+  apiVersion: typeof PLUGIN_API_VERSION;
+  /** Used as "plugin" in the config, e.g. "youtube". Lowercase letters, digits, dashes. */
+  id: string;
+  name: string;
+  description: string;
+  domain: FeedDomain;
+  defaultRefreshMinutes: number;
+  /** Validates the "options" object of each configured instance. */
+  options: z.ZodType<Options>;
+  createSource(instance: FeedInstance<Options>, ctx: PluginContext): FeedSource;
+  createWidgets?(ctx: WidgetContext): WidgetProvider[];
+  setup?: PluginSetup<Options>;
+}
+
+/** Identity helper that keeps the Options type inferred from the schema. */
+export function definePlugin<Options>(plugin: GroundSnapPlugin<Options>): GroundSnapPlugin<Options> {
+  return plugin;
+}
+
+/** Builds a FeedDescriptor from an instance, for createSource implementations. */
+export function descriptorOf(plugin: { id: string; domain: FeedDomain }, instance: FeedInstance<unknown>): FeedDescriptor {
+  return {
+    id: instance.id,
+    label: instance.label,
+    plugin: plugin.id,
+    domain: plugin.domain,
+    refreshMinutes: instance.refreshMinutes,
+    ...(instance.color ? { color: instance.color } : {}),
+  };
+}

@@ -6,6 +6,7 @@
  *   /admin                                                    clients, device tokens, audit log (owner session)
  *   POST /mcp                                                 MCP, bearer token required
  *   GET /widgets, /widgets/:id, /widgets/:id/data             widget API, bearer token with widgets:read
+ *   /plugins/<feed id>/*                                      a plugin's account connection (e.g. Spotify sign-in)
  *   GET /health                                               liveness, no auth
  */
 import express, { type NextFunction, type Request, type Response } from "express";
@@ -17,6 +18,7 @@ import type { Principal } from "../../auth/principal.js";
 import { ALL_SCOPES } from "../../auth/scopes.js";
 import type { OwnerPassword, SessionSigner } from "../../auth/secrets.js";
 import type { AuthStore } from "../../auth/store.js";
+import type { PluginMount } from "../../plugins/host.js";
 import { buildMcpServer, type McpDeps } from "../mcp/server.js";
 import { requireToken } from "./bearer.js";
 import { adminPage, consentPage, layout, loginPage, type AdminView } from "./pages.js";
@@ -32,6 +34,8 @@ export interface AppDeps extends McpDeps {
   trustProxy?: boolean | number | string;
   /** Set false in tests to turn rate limiting off. */
   rateLimit?: boolean;
+  /** Plugin instances with an account connection flow. */
+  plugins?: PluginMount[];
 }
 
 const SESSION_COOKIE = "gs_owner";
@@ -155,12 +159,31 @@ export function createApp(deps: AppDeps): express.Express {
   });
 
   // ---- Admin -----------------------------------------------------------------------------
-  const adminView = async (extra?: Partial<AdminView>): Promise<AdminView> => ({
-    clients: await deps.authStore.listClients(),
-    devices: await deps.authStore.listDeviceTokens(),
-    audit: await deps.audit.recent(50),
-    ...extra,
-  });
+  const adminView = async (extra?: Partial<AdminView>): Promise<AdminView> => {
+    const fresh = deps.feeds ? await deps.feeds.freshness() : {};
+    const mounts = new Map((deps.plugins ?? []).map((m) => [m.instanceId, m]));
+    const feeds = await Promise.all(
+      (deps.feeds?.descriptors() ?? []).map(async (d) => {
+        const mount = mounts.get(d.id);
+        return {
+          id: d.id,
+          label: d.label,
+          plugin: d.plugin,
+          domain: d.domain,
+          lastSuccessAt: fresh[d.id]?.last_success_at ?? null,
+          lastError: fresh[d.id]?.last_error ?? null,
+          ...(mount ? { setup: await mount.status().catch(() => ({ connected: false, detail: "Status unavailable" })) } : {}),
+        };
+      }),
+    );
+    return {
+      clients: await deps.authStore.listClients(),
+      devices: await deps.authStore.listDeviceTokens(),
+      audit: await deps.audit.recent(50),
+      feeds,
+      ...extra,
+    };
+  };
   const requireOwner = (req: Request, res: Response, next: NextFunction) => {
     if (isOwner(req)) return next();
     sendHtml(res, 401, loginPage());
@@ -211,6 +234,20 @@ export function createApp(deps: AppDeps): express.Express {
       next(err);
     }
   });
+
+  app.post("/admin/feeds/sync", form, sameOrigin, requireOwner, async (_req, res, next) => {
+    try {
+      await deps.feeds?.syncDue(true);
+      res.redirect(303, "/admin");
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---- Plugin account connections -------------------------------------------------------
+  for (const mount of deps.plugins ?? []) {
+    app.use(`/plugins/${encodeURIComponent(mount.instanceId)}`, limiter(30), mount.router(requireOwner));
+  }
 
   // ---- MCP ------------------------------------------------------------------------------
   const anyToken = requireToken(deps.provider, resourceMetadataUrl);

@@ -3,5 +3,21 @@
     { "id": "proton", "label": "Proton", "kind": "ics", "url": "env:PROTON_ICS_URL", "color": "#6d4aff" },
     { "id": "gmail-perso", "label": "Gmail (personal)", "kind": "ics", "url": "env:GMAIL_1_ICS_URL", "color": "#1a73e8" },
     { "id": "gmail-work", "label": "Gmail (work)", "kind": "ics", "url": "env:GMAIL_2_ICS_URL", "color": "#0b8043" }
-  ]
+  ],
+  "feeds": [
+    {
+      "id": "youtube",
+      "label": "YouTube",
+      "plugin": "youtube",
+      "options": { "channels": ["UCxxxxxxxxxxxxxxxxxxxxxx"], "perChannel": 5 }
+    },
+    { "id": "anime", "label": "Anime", "plugin": "anilist", "options": { "user": "your-anilist-name" } },
+    {
+      "id": "spotify",
+      "label": "Spotify",
+      "plugin": "spotify",
+      "options": { "clientId": "env:SPOTIFY_CLIENT_ID", "clientSecret": "env:SPOTIFY_CLIENT_SECRET" }
+    }
+  ],
+  "plugins": []
 }

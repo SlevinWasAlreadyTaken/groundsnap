@@ -1,0 +1,4 @@
+{"items":[
+ {"played_at":"2026-12-15T07:40:00.000Z","track":{"id":"trk2","name":"Earlier Song","duration_ms":180000,"external_urls":{"spotify":"https://open.spotify.com/track/trk2"},"artists":[{"name":"Artist C"}],"album":{"name":"Album Y","images":[]}}},
+ {"played_at":"2026-12-15T07:30:00.000Z","track":{"id":"trk3","name":"First Song","duration_ms":210000,"external_urls":{},"artists":[{"name":"Artist D"}]}}
+]}

@@ -5,13 +5,17 @@ import { GroundSnapOAuthProvider } from "./auth/provider.js";
 import { OwnerPassword, SessionSigner } from "./auth/secrets.js";
 import { buildSources } from "./adapters/sources/registry.js";
 import { SqliteAuthStore } from "./adapters/storage/sqlite-auth-store.js";
+import { SqliteFeedRepository } from "./adapters/storage/feeds.js";
+import { SqlitePluginStore } from "./adapters/storage/plugin-store.js";
 import { openDatabase, SqliteAuditLog, SqliteEventRepository } from "./adapters/storage/sqlite.js";
 import { loadConfig } from "./config.js";
 import { CalendarService } from "./core/calendar-service.js";
+import { FeedService } from "./core/feeds.js";
 import { systemClock } from "./core/ports.js";
 import { SyncService } from "./core/sync-service.js";
 import { AgendaTodayWidget, WidgetRegistry } from "./core/widgets.js";
 import { createApp, makeConsentRenderer } from "./interfaces/http/app.js";
+import { buildFeeds, loadPlugins } from "./plugins/host.js";
 
 const config = loadConfig();
 mkdirSync(dirname(config.databasePath), { recursive: true });
@@ -23,8 +27,18 @@ const audit = new SqliteAuditLog(db);
 const sources = buildSources(config.sources);
 const sync = new SyncService(sources, events, clock);
 const calendar = new CalendarService(events, clock);
+
+const plugins = await loadPlugins(config.plugins);
+const built = buildFeeds(config.feeds, plugins, {
+  clock,
+  fetch: globalThis.fetch,
+  publicUrl: config.publicUrl,
+  storeFor: (id) => new SqlitePluginStore(db, id),
+});
+const feeds = new FeedService(built.sources, new SqliteFeedRepository(db), clock);
 const widgets = new WidgetRegistry([
   new AgendaTodayWidget(calendar, sources.map((s) => s.descriptor), clock),
+  ...built.widgets(feeds),
 ]);
 
 const sessions = new SessionSigner();
@@ -41,11 +55,23 @@ async function runSync() {
   }
 }
 
+/** Each feed has its own refresh interval; this checks every minute which ones are due. */
+async function runFeedSync() {
+  for (const r of await feeds.syncDue()) {
+    if (r.skipped) continue;
+    console.log(r.ok ? `feed ${r.sourceId}: ${r.count} items` : `feed ${r.sourceId} FAILED: ${r.error}`);
+  }
+}
+
 await runSync();
+await runFeedSync();
 setInterval(() => void runSync(), config.syncIntervalMinutes * 60_000);
+setInterval(() => void runFeedSync(), 60_000);
 
 const app = createApp({
   calendar,
+  feeds,
+  plugins: built.mounts,
   widgets,
   audit,
   clock,
