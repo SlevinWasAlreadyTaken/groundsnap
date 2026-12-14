@@ -33,5 +33,5 @@ Next, in order:
 
 ## Environment notes
 
-- Remote: private GitHub repo `SlevinWasAlreadyTaken/self-hosted-privacy-platform`, branch `main`. Push there; local ZIP / bundle backups are no longer needed.
-- The GitHub repo still has the old name; the user will rename it to `contextgate` in GitHub settings (Claude cannot: repo settings writes are blocked). GitHub redirects the old URL; then update the remote with `git remote set-url origin https://github.com/SlevinWasAlreadyTaken/contextgate`.
+- Remote: private GitHub repo `SlevinWasAlreadyTaken/contextgate`, branch `main`. Push there.
+- The old repo `SlevinWasAlreadyTaken/self-hosted-privacy-platform` holds the same history up to the rename; it is no longer used (the user may archive or delete it).
