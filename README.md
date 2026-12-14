@@ -1,6 +1,6 @@
-# ContextKeeper
+# ContextGate
 
-*ContextKeeper: a self-hosted privacy platform. Your data stays in your own keep; AI agents and widgets only see the context you allow.*
+*ContextGate: a self-hosted privacy platform. Your data stays on your server; ContextGate controls the flow and the consent, so AI agents and widgets only get the context you allow.*
 
 
 One server you run yourself that gathers your own data (calendars, mail, activity, files) and exposes it to the apps, widgets and AI assistants you choose, through scoped, revocable, audited connections. Your data, your keys, your off switch.
