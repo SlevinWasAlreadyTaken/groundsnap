@@ -29,3 +29,37 @@ describe("sqlite storage", () => {
     expect((await audit.recent(10)).map((e) => e.action)).toEqual(["two", "one"]);
   });
 });
+
+describe("SqliteAuthStore", () => {
+  it("stores clients and hashed tokens, consumes codes once, and revokes by family and client", async () => {
+    const { SqliteAuthStore } = await import("../src/adapters/storage/sqlite-auth-store.js");
+    const store = new SqliteAuthStore(openDatabase(":memory:"));
+    const at = new Date("2026-12-15T08:00:00Z");
+    await store.saveClient({ info: { client_id: "c1", redirect_uris: ["https://x.example/cb"] }, createdAt: at, revokedAt: null });
+    expect((await store.getClient("c1"))?.info.redirect_uris).toEqual(["https://x.example/cb"]);
+
+    await store.saveCode({
+      hash: "h", clientId: "c1", codeChallenge: "ch", redirectUri: "https://x.example/cb",
+      scopes: ["calendar:read"], resource: "https://s/mcp", familyId: "f1", expiresAt: at, usedAt: null,
+    });
+    expect(await store.consumeCode("h", at)).toBe(true);
+    expect(await store.consumeCode("h", at)).toBe(false);
+
+    const token = (hash: string, kind: "access" | "refresh" | "device", familyId: string, clientId = "c1") => ({
+      hash, kind, clientId, scopes: ["calendar:read" as const], resource: "https://s/mcp", familyId,
+      createdAt: at, expiresAt: null, revokedAt: null, label: kind === "device" ? "Phone" : null, lastUsedAt: null,
+    });
+    await store.saveToken(token("a1", "access", "f1"));
+    await store.saveToken(token("r1", "refresh", "f1"));
+    await store.saveToken(token("a2", "access", "f2"));
+    await store.saveToken(token("d1", "device", "d", "device:x"));
+
+    await store.revokeFamily("f1", at);
+    expect((await store.getToken("a1"))?.revokedAt).toEqual(at);
+    expect((await store.getToken("r1"))?.revokedAt).toEqual(at);
+    expect((await store.getToken("a2"))?.revokedAt).toBeNull();
+
+    await store.revokeClientTokens("device:x", at);
+    expect((await store.listDeviceTokens()).map((t) => [t.label, t.revokedAt])).toEqual([["Phone", at]]);
+  });
+});

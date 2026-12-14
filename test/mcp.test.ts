@@ -19,7 +19,7 @@ describe("MCP tools", () => {
     const widgets = new WidgetRegistry([new AgendaTodayWidget(calendar, sources.map((s) => s.descriptor), clock)]);
     const audit = new InMemoryAuditLog();
 
-    const server = buildMcpServer({ calendar, widgets, audit, clock }, { clientId: "test", scopes: [] });
+    const server = buildMcpServer({ calendar, widgets, audit, clock }, { clientId: "test", scopes: ["calendar:read", "widgets:read"] });
     const [a, b] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "test", version: "0" });
     await Promise.all([server.connect(a), client.connect(b)]);

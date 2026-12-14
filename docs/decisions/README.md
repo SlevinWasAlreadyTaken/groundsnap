@@ -8,5 +8,6 @@ Status: `proposed`, `accepted` or `superseded`.
 | 0001 | [Proton read-only for the MVP](0001-proton-read-only-mvp.md) | accepted |
 | 0002 | [TypeScript with a ports-and-adapters core](0002-typescript-hexagonal.md) | accepted |
 | 0003 | [Name: GroundSnap](0003-name-groundsnap.md) | accepted |
+| 0004 | [Built-in OAuth 2.1 authorization server, plus device tokens](0004-oauth-authorization-server.md) | accepted |
 
 Still open (see the spec): licence and business model, hosting for individuals, widget spec format, companion app stack, connector contract format (OpenAPI / JSON Schema).

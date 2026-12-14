@@ -18,8 +18,29 @@ export interface AppConfig {
   port: number;
   databasePath: string;
   syncIntervalMinutes: number;
-  devToken: string;
+  /** Public origin clients use to reach the server, e.g. https://home.example (http only for localhost). */
+  publicUrl: URL;
+  /** The owner signs in with this on the consent and admin pages. Never stored, only hashed in memory. */
+  ownerPassword: string;
+  /** Express "trust proxy" value when behind a tunnel or reverse proxy (e.g. "loopback", 1). */
+  trustProxy?: string | number | boolean;
   sources: SourceConfig[];
+}
+
+function parsePublicUrl(raw: string | undefined, port: number): URL {
+  const url = new URL(raw ?? `http://localhost:${port}`);
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !loopback) {
+    throw new Error("PUBLIC_URL must use https unless it is localhost (OAuth requires it)");
+  }
+  if (url.pathname !== "/" || url.search || url.hash) throw new Error("PUBLIC_URL must be an origin, without path or query");
+  return url;
+}
+
+function parseTrustProxy(raw: string | undefined): string | number | boolean | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  if (raw === "true" || raw === "false") return raw === "true";
+  return /^\d+$/.test(raw) ? Number(raw) : raw;
 }
 
 function resolveSecret(value: string): string {
@@ -33,13 +54,17 @@ function resolveSecret(value: string): string {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const path = env.SOURCES_CONFIG ?? "config/sources.json";
   const file = fileSchema.parse(JSON.parse(readFileSync(path, "utf8")));
-  const devToken = env.DEV_TOKEN;
-  if (!devToken || devToken.length < 32) throw new Error("DEV_TOKEN must be set (32+ chars) until OAuth lands");
+  const ownerPassword = env.OWNER_PASSWORD;
+  if (!ownerPassword || ownerPassword.length < 12) throw new Error("OWNER_PASSWORD must be set (12+ characters)");
+  const port = Number(env.PORT ?? 8080);
+  const trustProxy = parseTrustProxy(env.TRUST_PROXY);
   return {
-    port: Number(env.PORT ?? 8080),
+    port,
     databasePath: env.DATABASE_PATH ?? "data/hub.sqlite",
     syncIntervalMinutes: Number(env.SYNC_INTERVAL_MINUTES ?? 15),
-    devToken,
+    publicUrl: parsePublicUrl(env.PUBLIC_URL, port),
+    ownerPassword,
+    ...(trustProxy !== undefined ? { trustProxy } : {}),
     sources: file.sources.map((s) => ({ ...s, url: resolveSecret(s.url) })),
   };
 }

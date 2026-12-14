@@ -16,16 +16,24 @@ MVP in progress: single-user **calendar hub**. Proton and Gmail calendars merged
 ## Run it
 
 ```sh
-cp .env.example .env                            # fill in DEV_TOKEN and calendar feed URLs
+cp .env.example .env                            # set OWNER_PASSWORD and the calendar feed URLs
 cp config/sources.example.json config/sources.json
 docker compose up --build                       # or: npm install && npm run dev
 ```
 
+Then open `http://localhost:8080/admin` and sign in with the owner password.
+
+**Connect Claude.** In Claude, add a custom connector with the URL `<PUBLIC_URL>/mcp`. Claude registers itself, your browser opens GroundSnap's consent page, and you choose what Claude may read. Claude needs to reach the server, so `PUBLIC_URL` must be an https address it can open (for example a Tailscale Funnel or Cloudflare Tunnel URL).
+
+**Connect a widget or a screen.** Widgets cannot open a sign-in page, so create a *device token* on the admin page (for example "iPhone widget", scope `widgets:read`). It is shown once. Then:
+
 ```sh
-curl -H "Authorization: Bearer $DEV_TOKEN" localhost:8080/widgets/agenda-today/data
+curl -H "Authorization: Bearer gs_dt_..." localhost:8080/widgets/agenda-today/data
 ```
 
-> The dev token is a placeholder until OAuth 2.1 lands. Don't expose the server to the internet before then.
+Every client and device token can be revoked from the admin page, and every call is logged there.
+
+How access works: [docs/decisions/0004-oauth-authorization-server.md](docs/decisions/0004-oauth-authorization-server.md).
 
 ## Develop
 

@@ -1,15 +1,17 @@
 /** Composition root: the only place that knows every concrete adapter. */
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { DevTokenGuard } from "./adapters/auth/access-guard.js";
+import { GroundSnapOAuthProvider } from "./auth/provider.js";
+import { OwnerPassword, SessionSigner } from "./auth/secrets.js";
 import { buildSources } from "./adapters/sources/registry.js";
+import { SqliteAuthStore } from "./adapters/storage/sqlite-auth-store.js";
 import { openDatabase, SqliteAuditLog, SqliteEventRepository } from "./adapters/storage/sqlite.js";
 import { loadConfig } from "./config.js";
 import { CalendarService } from "./core/calendar-service.js";
 import { systemClock } from "./core/ports.js";
 import { SyncService } from "./core/sync-service.js";
 import { AgendaTodayWidget, WidgetRegistry } from "./core/widgets.js";
-import { createHttpServer } from "./interfaces/http/server.js";
+import { createApp, makeConsentRenderer } from "./interfaces/http/app.js";
 
 const config = loadConfig();
 mkdirSync(dirname(config.databasePath), { recursive: true });
@@ -25,6 +27,14 @@ const widgets = new WidgetRegistry([
   new AgendaTodayWidget(calendar, sources.map((s) => s.descriptor), clock),
 ]);
 
+const sessions = new SessionSigner();
+const authStore = new SqliteAuthStore(db);
+const provider = new GroundSnapOAuthProvider(authStore, clock, {
+  resource: new URL("/mcp", config.publicUrl).href,
+  resourceAliases: [config.publicUrl.origin],
+  renderConsent: makeConsentRenderer(sessions, () => clock.now()),
+});
+
 async function runSync() {
   for (const r of await sync.syncAll()) {
     console.log(r.ok ? `sync ${r.sourceId}: ${r.count} events` : `sync ${r.sourceId} FAILED: ${r.error}`);
@@ -34,6 +44,16 @@ async function runSync() {
 await runSync();
 setInterval(() => void runSync(), config.syncIntervalMinutes * 60_000);
 
-createHttpServer({ calendar, widgets, audit, clock }, new DevTokenGuard(config.devToken)).listen(config.port, () =>
-  console.log(`listening on :${config.port}`),
-);
+const app = createApp({
+  calendar,
+  widgets,
+  audit,
+  clock,
+  provider,
+  authStore,
+  owner: new OwnerPassword(config.ownerPassword),
+  sessions,
+  publicUrl: config.publicUrl,
+  ...(config.trustProxy !== undefined ? { trustProxy: config.trustProxy } : {}),
+});
+app.listen(config.port, () => console.log(`listening on :${config.port} as ${config.publicUrl.origin}`));

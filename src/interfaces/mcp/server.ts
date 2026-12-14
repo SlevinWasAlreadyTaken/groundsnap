@@ -1,11 +1,15 @@
-/** MCP tools: how Claude and other AI agents reach the data. All read-only in the MVP. */
+/**
+ * MCP tools: how Claude and other AI agents reach the data. All read-only.
+ * A tool is only registered if the caller's token has its scope, so a client never even
+ * sees what it may not use.
+ */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { CalendarService } from "../../core/calendar-service.js";
 import type { MergedEvent } from "../../core/model.js";
 import type { AuditLog, Clock } from "../../core/ports.js";
 import type { WidgetRegistry } from "../../core/widgets.js";
-import type { Principal } from "../../adapters/auth/access-guard.js";
+import { hasScope, type Principal } from "../../auth/principal.js";
 
 export interface McpDeps {
   calendar: CalendarService;
@@ -32,8 +36,16 @@ const result = (value: unknown) => ({
 export function buildMcpServer(deps: McpDeps, principal: Principal): McpServer {
   const server = new McpServer({ name: "groundsnap", version: "0.1.0" });
   const audit = (action: string, detail?: Record<string, unknown>) =>
-    deps.audit.record({ at: deps.clock.now(), clientId: principal.clientId, action, ...(detail ? { detail } : {}) });
+    deps.audit.record({ at: deps.clock.now(), clientId: principal.label ?? principal.clientId, action, ...(detail ? { detail } : {}) });
 
+  if (hasScope(principal, "calendar:read")) registerCalendarTools(server, deps, audit);
+  if (hasScope(principal, "widgets:read")) registerWidgetTools(server, deps, audit);
+  return server;
+}
+
+type Audit = (action: string, detail?: Record<string, unknown>) => Promise<void>;
+
+function registerCalendarTools(server: McpServer, deps: McpDeps, audit: Audit): void {
   server.registerTool(
     "list_events",
     {
@@ -63,6 +75,9 @@ export function buildMcpServer(deps: McpDeps, principal: Principal): McpServer {
     },
   );
 
+}
+
+function registerWidgetTools(server: McpServer, deps: McpDeps, audit: Audit): void {
   server.registerTool(
     "get_widget_data",
     {
@@ -78,6 +93,4 @@ export function buildMcpServer(deps: McpDeps, principal: Principal): McpServer {
       return result(await widget.snapshot());
     },
   );
-
-  return server;
 }

@@ -10,12 +10,13 @@ Done:
 - MCP tools over Streamable HTTP at `POST /mcp`: `list_events`, `next_event`, `get_widget_data`, all `readOnlyHint: true`.
 - Widget REST API: `GET /widgets`, `/widgets/{id}`, `/widgets/{id}/data`; `GET /audit`.
 - Dockerfile + docker-compose. Tests: `npm test`.
+- OAuth 2.1 authorization server (`src/auth`, decision 0004): discovery, dynamic registration, PKCE, owner consent page, rotating refresh tokens, RFC 8707 audience, scopes per data domain. Device tokens for widgets. Admin page `/admin` (clients, device tokens, revoke, audit). Verified with the MCP SDK's own OAuth client: `scripts/oauth-smoke.ts`.
 
-Next, in order:
-1. Replace `DevTokenGuard` with OAuth 2.1 (MCP authorization spec) so Claude can add the server as a custom connector. The dev token is a placeholder and breaks the "no secrets in clients" principle.
-2. Client list with revoke.
-3. Google Calendar API source (fresher than iCal).
-4. Basic web dashboard on the widget feed; Claude iPhone widget.
+Next, in order (agreed with the user 2026-12-14):
+1. Plugin system + generic feed sources: YouTube (RSS, no key), AniList (anime schedule, no token), Spotify (OAuth app).
+2. Mail source via Proton Mail Bridge (IMAP), with optional Claude extraction of Leboncoin / Jinka / Trainline alert emails.
+3. "Morning" widget combining calendar, media and mail, with an optional Claude summary line.
+4. Later: Google Calendar API source, web dashboard, Claude iPhone widget (needs the server reachable over https, e.g. a tunnel).
 
 ## Conventions
 
