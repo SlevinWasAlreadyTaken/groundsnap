@@ -10,6 +10,16 @@ const sourceSchema = z.object({
   color: z.string().optional(),
 });
 
+/** A calendar from a calendar plugin (e.g. Google Calendar API), listed with the iCal sources. */
+const pluginSourceSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]+$/),
+  label: z.string().min(1),
+  plugin: z.string().regex(/^[a-z0-9-]+$/),
+  color: z.string().optional(),
+  options: z.record(z.string(), z.unknown()).default({}),
+  webhookSecret: z.string().min(1).optional(),
+});
+
 const feedSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/),
   label: z.string().min(1),
@@ -24,7 +34,7 @@ const feedSchema = z.object({
 });
 
 const fileSchema = z.object({
-  sources: z.array(sourceSchema).default([]),
+  sources: z.array(z.union([sourceSchema, pluginSourceSchema])).default([]),
   feeds: z.array(feedSchema).default([]),
   /** Extra plugin modules (paths or package names). They run with the server's rights. */
   plugins: z.array(z.string().min(1)).default([]),
@@ -44,6 +54,8 @@ export interface AppConfig {
   /** Express "trust proxy" value when behind a tunnel or reverse proxy (e.g. "loopback", 1). */
   trustProxy?: string | number | boolean;
   sources: SourceConfig[];
+  /** Calendars provided by plugins. */
+  calendarPlugins: FeedConfig[];
   feeds: FeedConfig[];
   plugins: string[];
 }
@@ -82,6 +94,18 @@ export function resolveSecrets(value: unknown, env: NodeJS.ProcessEnv = process.
   return value;
 }
 
+function resolvePluginInstance<T extends { options: Record<string, unknown>; webhookSecret?: string | undefined }>(
+  cfg: T,
+  env: NodeJS.ProcessEnv,
+): T & { webhookSecret?: string } {
+  const { webhookSecret, ...rest } = cfg;
+  return {
+    ...(rest as T),
+    options: resolveSecrets(cfg.options, env) as Record<string, unknown>,
+    ...(webhookSecret !== undefined ? { webhookSecret: resolveSecret(webhookSecret, env) } : {}),
+  };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const path = env.SOURCES_CONFIG ?? "config/sources.json";
   const file = fileSchema.parse(JSON.parse(readFileSync(path, "utf8")));
@@ -96,12 +120,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     publicUrl: parsePublicUrl(env.PUBLIC_URL, port),
     ownerPassword,
     ...(trustProxy !== undefined ? { trustProxy } : {}),
-    sources: file.sources.map((s) => ({ ...s, url: resolveSecret(s.url, env) })),
-    feeds: file.feeds.map((f) => ({
-      ...f,
-      options: resolveSecrets(f.options, env) as Record<string, unknown>,
-      ...(f.webhookSecret !== undefined ? { webhookSecret: resolveSecret(f.webhookSecret, env) } : {}),
-    })),
+    sources: file.sources.flatMap((s) => ("kind" in s ? [{ ...s, url: resolveSecret(s.url, env) }] : [])),
+    calendarPlugins: file.sources.flatMap((s) => ("plugin" in s ? [resolvePluginInstance(s, env)] : [])),
+    feeds: file.feeds.map((f) => resolvePluginInstance(f, env)),
     plugins: file.plugins,
   };
 }

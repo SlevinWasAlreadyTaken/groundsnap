@@ -9,7 +9,7 @@
 import type { Router, RequestHandler } from "express";
 import type { z } from "zod";
 import type { FeedChanges, FeedDescriptor, FeedDomain, FeedService, FeedSource } from "../core/feeds.js";
-import type { Clock } from "../core/ports.js";
+import type { CalendarSource, Clock } from "../core/ports.js";
 import type { WidgetProvider } from "../core/widgets.js";
 
 /** Plugin API version. Bumped on breaking changes; a plugin declares the one it was written for. */
@@ -30,6 +30,12 @@ export interface PluginContext {
   /** Public origin of the server, for OAuth redirect URIs. */
   publicUrl: URL;
   log: (message: string) => void;
+  /**
+   * Set when the instance has a webhookSecret: where the outside service must send pushes, and the
+   * secret it must present. A plugin that registers its own subscription (Google's watch channels)
+   * uses both.
+   */
+  webhook?: { url: string; secret: string };
 }
 
 export interface FeedInstance<Options> {
@@ -58,6 +64,15 @@ export interface PluginSetup<Options> {
   routes(router: Router, instance: FeedInstance<Options>, ctx: PluginContext, requireOwner: RequestHandler): void;
 }
 
+/**
+ * Throw this from webhook.receive when the payload itself is wrong: the caller gets 400 and should
+ * not retry. Any other error (the tool's API is down...) answers 503, so a caller that retries
+ * (Pub/Sub, Alertmanager) sends it again later.
+ */
+export class WebhookPayloadError extends Error {
+  override name = "WebhookPayloadError";
+}
+
 /** An incoming webhook call, as the plugin sees it. */
 export interface WebhookRequest {
   /** Parsed JSON body, or undefined if the body is not JSON. */
@@ -77,9 +92,18 @@ export interface WebhookRequest {
  * header) implements `verify`; the feed's webhookSecret is passed to it as the shared key.
  */
 export interface PluginWebhook<Options> {
-  verify?(req: WebhookRequest, secret: string, instance: FeedInstance<Options>): boolean;
-  receive(req: WebhookRequest, instance: FeedInstance<Options>, ctx: PluginContext): FeedChanges | Promise<FeedChanges>;
+  verify?(req: WebhookRequest, secret: string, instance: FeedInstance<Options>, ctx: PluginContext): boolean | Promise<boolean>;
+  /**
+   * Either the changes themselves (the payload carries the data, like Alertmanager), or RESYNC
+   * when the payload only says "something changed" (Google): the server then pulls that source now.
+   */
+  receive(req: WebhookRequest, instance: FeedInstance<Options>, ctx: PluginContext): WebhookResult | Promise<WebhookResult>;
 }
+
+/** Answer of a webhook that only signals a change: pull this source now. */
+export const RESYNC = { resync: true } as const;
+export type WebhookResult = FeedChanges | typeof RESYNC;
+export const isResync = (r: WebhookResult): r is typeof RESYNC => "resync" in r;
 
 export interface GroundSnapPlugin<Options = unknown> {
   apiVersion: typeof PLUGIN_API_VERSION;
@@ -87,11 +111,15 @@ export interface GroundSnapPlugin<Options = unknown> {
   id: string;
   name: string;
   description: string;
-  domain: FeedDomain;
+  /** "calendar" for a plugin that provides calendar events (merged with the other calendars). */
+  domain: FeedDomain | "calendar";
   defaultRefreshMinutes: number;
   /** Validates the "options" object of each configured instance. */
   options: z.ZodType<Options>;
-  createSource(instance: FeedInstance<Options>, ctx: PluginContext): FeedSource;
+  /** A feed plugin provides this... */
+  createSource?(instance: FeedInstance<Options>, ctx: PluginContext): FeedSource;
+  /** ...a calendar plugin (domain "calendar") provides this instead. */
+  createCalendarSource?(instance: FeedInstance<Options>, ctx: PluginContext): CalendarSource;
   createWidgets?(ctx: WidgetContext): WidgetProvider[];
   setup?: PluginSetup<Options>;
   /** Optional push. A source may also have no fetchItems at all (push only). */

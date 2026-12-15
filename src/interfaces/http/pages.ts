@@ -140,11 +140,13 @@ export function adminPage(v: AdminView, allScopes: readonly Scope[]): string {
 
   const feedRows = v.feeds ?? [];
   const feeds = feedRows.length
-    ? `<table><tr><th>Feed</th><th>Last sync</th><th>State</th></tr>${feedRows
+    ? `<table><tr><th>Source</th><th>Last sync</th><th>State</th></tr>${feedRows
         .map((f) => {
           const setup = f.setup
             ? f.setup.connected
-              ? `<span class="muted">connected</span> · <a href="/plugins/${encodeURIComponent(f.id)}/connect">reconnect</a>`
+              ? `<span class="muted">connected</span> · <a href="/plugins/${encodeURIComponent(f.id)}/connect">reconnect</a>${
+                  f.setup.detail ? `<br><span class="muted">${esc(f.setup.detail)}</span>` : ""
+                }`
               : `<a href="/plugins/${encodeURIComponent(f.id)}/connect"><b>Connect</b></a><br><span class="muted">${esc(f.setup.detail ?? "")}</span>`
             : "";
           const state = f.setup && !f.setup.connected ? "" : f.lastError ? `<span style="color:#A3261C">${esc(f.lastError)}</span>` : f.lastSuccessAt ? "ok" : "";
@@ -155,14 +157,14 @@ export function adminPage(v: AdminView, allScopes: readonly Scope[]): string {
         })
         .join("")}</table>
 <form method="post" action="/admin/feeds/sync" style="margin-top:12px"><button class="secondary">Sync all now</button></form>`
-    : `<p class="muted">No feed configured. Add one under "feeds" in config/sources.json (see docs/plugins.md).</p>`;
+    : `<p class="muted">Nothing configured yet. Add calendars under "sources" and feeds under "feeds" in config/sources.json (see docs/setup/).</p>`;
 
   return layout(
     "Admin",
     `<h1>GroundSnap admin</h1>
 <form method="post" action="/admin/logout" style="float:right;margin-top:-36px"><button class="secondary">Sign out</button></form>
 <h2>Connected applications</h2><div class="card">${clients}</div>
-<h2>Feeds</h2><div class="card">${feeds}</div>
+<h2>Sources and feeds</h2><div class="card">${feeds}</div>
 <h2>Device tokens</h2>
 <p class="muted">For widgets and screens that cannot open a sign-in page, such as an iPhone widget or an e-ink display.</p>
 ${fresh}

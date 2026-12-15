@@ -24,17 +24,18 @@ const db = openDatabase(config.databasePath);
 const clock = systemClock;
 const events = new SqliteEventRepository(db);
 const audit = new SqliteAuditLog(db);
-const sources = buildSources(config.sources);
+const plugins = await loadPlugins(config.plugins);
+const built = buildFeeds(
+  config.feeds,
+  plugins,
+  { clock, fetch: globalThis.fetch, publicUrl: config.publicUrl, storeFor: (id) => new SqlitePluginStore(db, id) },
+  config.calendarPlugins,
+);
+// iCal calendars and plugin calendars (Google Calendar API...) are synced and merged together.
+const sources = [...buildSources(config.sources), ...built.calendars];
 const sync = new SyncService(sources, events, clock);
 const calendar = new CalendarService(events, clock);
 
-const plugins = await loadPlugins(config.plugins);
-const built = buildFeeds(config.feeds, plugins, {
-  clock,
-  fetch: globalThis.fetch,
-  publicUrl: config.publicUrl,
-  storeFor: (id) => new SqlitePluginStore(db, id),
-});
 const feeds = new FeedService(built.sources, new SqliteFeedRepository(db), clock);
 const widgets = new WidgetRegistry([
   new AgendaTodayWidget(calendar, sources.map((s) => s.descriptor), clock),
@@ -73,6 +74,11 @@ const app = createApp({
   feeds,
   plugins: built.mounts,
   webhooks: built.webhooks,
+  sync,
+  calendarSources: [
+    ...config.sources.map((c) => ({ id: c.id, label: c.label, kind: c.kind })),
+    ...config.calendarPlugins.map((c) => ({ id: c.id, label: c.label, kind: c.plugin })),
+  ],
   widgets,
   audit,
   clock,

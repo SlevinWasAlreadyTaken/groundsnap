@@ -8,6 +8,18 @@
       "color": "#6d4aff"
     },
     {
+      "id": "google",
+      "label": "Google",
+      "plugin": "google-calendar",
+      "color": "#1a73e8",
+      "webhookSecret": "env:GOOGLE_CALENDAR_WEBHOOK_SECRET",
+      "options": {
+        "clientId": "env:GOOGLE_CLIENT_ID",
+        "clientSecret": "env:GOOGLE_CLIENT_SECRET",
+        "calendarId": "primary"
+      }
+    },
+    {
       "id": "gmail-perso",
       "label": "Gmail (personal)",
       "kind": "ics",

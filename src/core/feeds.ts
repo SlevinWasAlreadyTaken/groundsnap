@@ -148,6 +148,22 @@ export class FeedService {
     );
   }
 
+  /** Pulls one feed now, whatever its schedule (a push said "something changed"). */
+  async syncOne(sourceId: string): Promise<FeedSyncResult> {
+    const source = this.byId.get(sourceId);
+    if (!source?.fetchItems) return { sourceId, ok: false, error: `Feed ${sourceId} cannot be pulled` };
+    const now = this.clock.now();
+    try {
+      const items = dedupe(await source.fetchItems());
+      await this.repo.replaceItems(sourceId, items, now);
+      return { sourceId, ok: true, count: items.length };
+    } catch (err) {
+      const error = describeError(err);
+      await this.repo.recordFailure(sourceId, error, now);
+      return { sourceId, ok: false, error };
+    }
+  }
+
   /** Applies events pushed by an outside tool (through a webhook) to one feed. */
   async ingest(sourceId: string, changes: FeedChanges): Promise<{ upserted: number; removed: number }> {
     if (!this.byId.has(sourceId)) throw new Error(`Unknown feed: ${sourceId}`);

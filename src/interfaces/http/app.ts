@@ -20,6 +20,8 @@ import { ALL_SCOPES } from "../../auth/scopes.js";
 import type { OwnerPassword, SessionSigner } from "../../auth/secrets.js";
 import type { AuthStore } from "../../auth/store.js";
 import type { PluginMount, WebhookMount } from "../../plugins/host.js";
+import { isResync, WebhookPayloadError } from "../../plugins/types.js";
+import type { SyncService } from "../../core/sync-service.js";
 import { buildMcpServer, type McpDeps } from "../mcp/server.js";
 import { requireToken } from "./bearer.js";
 import { adminPage, consentPage, layout, loginPage, type AdminView } from "./pages.js";
@@ -37,8 +39,12 @@ export interface AppDeps extends McpDeps {
   rateLimit?: boolean;
   /** Plugin instances with an account connection flow. */
   plugins?: PluginMount[];
-  /** Feeds that accept pushes at POST /hooks/<feed id>. */
+  /** Feeds and calendars that accept pushes at POST /hooks/<id>. */
   webhooks?: WebhookMount[];
+  /** Calendar sync, to re-sync one calendar when its service pushes "something changed". */
+  sync?: SyncService;
+  /** Calendar sources, for the admin page. */
+  calendarSources?: { id: string; label: string; kind: string }[];
 }
 
 const SESSION_COOKIE = "gs_owner";
@@ -166,16 +172,18 @@ export function createApp(deps: AppDeps): express.Express {
     const fresh = deps.feeds ? await deps.feeds.freshness() : {};
     const mounts = new Map((deps.plugins ?? []).map((m) => [m.instanceId, m]));
     const hooks = new Set((deps.webhooks ?? []).map((h) => h.feedId));
+    const calendarRows = (deps.calendarSources ?? []).map((c) => ({ id: c.id, label: c.label, plugin: c.kind, domain: "calendar" }));
     const feeds = await Promise.all(
-      (deps.feeds?.descriptors() ?? []).map(async (d) => {
+      [...calendarRows, ...(deps.feeds?.descriptors() ?? [])].map(async (d) => {
+        const calState = d.domain === "calendar" ? deps.sync?.state(d.id) : undefined;
         const mount = mounts.get(d.id);
         return {
           id: d.id,
           label: d.label,
           plugin: d.plugin,
           domain: d.domain,
-          lastSuccessAt: fresh[d.id]?.last_success_at ?? null,
-          lastError: fresh[d.id]?.last_error ?? null,
+          lastSuccessAt: d.domain === "calendar" ? (calState?.lastSuccessAt?.toISOString() ?? null) : (fresh[d.id]?.last_success_at ?? null),
+          lastError: d.domain === "calendar" ? (calState?.lastError ?? null) : (fresh[d.id]?.last_error ?? null),
           ...(hooks.has(d.id) ? { webhookUrl: new URL(`/hooks/${encodeURIComponent(d.id)}`, origin).href } : {}),
           ...(mount ? { setup: await mount.status().catch(() => ({ connected: false, detail: "Status unavailable" })) } : {}),
         };
@@ -242,7 +250,7 @@ export function createApp(deps: AppDeps): express.Express {
 
   app.post("/admin/feeds/sync", form, sameOrigin, requireOwner, async (_req, res, next) => {
     try {
-      await deps.feeds?.syncDue(true);
+      await Promise.all([deps.feeds?.syncDue(true), deps.sync?.syncAll()]);
       res.redirect(303, "/admin");
     } catch (err) {
       next(err);
@@ -262,7 +270,7 @@ export function createApp(deps: AppDeps): express.Express {
     try {
       const feedId = String(req.params.feedId);
       const hook = hooks.get(feedId);
-      if (!hook || !deps.feeds) return void res.status(404).json({ error: "unknown webhook" });
+      if (!hook) return void res.status(404).json({ error: "unknown webhook" });
       const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       let body: unknown;
       try {
@@ -272,18 +280,37 @@ export function createApp(deps: AppDeps): express.Express {
       }
       const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : v]));
       const request = { body, raw, headers };
-      if (!hook.authenticate(request)) {
+      if (!(await hook.authenticate(request))) {
         await deps.audit.record({ at: deps.clock.now(), clientId: `webhook:${feedId}`, action: "webhook_rejected" });
         return void res.status(401).json({ error: "unauthorized" });
       }
       let changes;
       try {
         changes = await hook.receive(request);
-      } catch {
+      } catch (err) {
         // Never echo the payload back: it may hold internal data.
-        return void res.status(400).json({ error: "payload not understood" });
+        const badPayload = err instanceof WebhookPayloadError || (err instanceof Error && err.name === "ZodError");
+        if (badPayload) return void res.status(400).json({ error: "payload not understood" });
+        // The plugin could not finish (its tool's API failed): ask the caller to retry later.
+        console.error(`webhook ${feedId}: ${err instanceof Error ? err.message : String(err)}`);
+        return void res.status(503).set("Retry-After", "60").json({ error: "try again later" });
       }
-      const result = await deps.feeds.ingest(feedId, changes);
+      let result: Record<string, unknown>;
+      if (isResync(changes)) {
+        // The payload only said "something changed": pull that source now (concurrent calls share one run).
+        const synced = hook.target === "calendar" ? await deps.sync?.syncSource(feedId) : await deps.feeds?.syncOne(feedId);
+        if (!synced?.ok) {
+          console.error(`webhook ${feedId}: resync failed: ${synced?.error ?? "no sync service"}`);
+          return void res.status(503).set("Retry-After", "60").json({ error: "try again later" });
+        }
+        result = { resynced: true, count: synced.count ?? 0 };
+      } else if (changes.upsert.length === 0 && changes.remove.length === 0) {
+        result = { upserted: 0, removed: 0 }; // e.g. a subscription handshake
+      } else if (hook.target === "feed" && deps.feeds) {
+        result = await deps.feeds.ingest(feedId, changes);
+      } else {
+        throw new Error(`webhook ${feedId}: item changes for a ${hook.target}`);
+      }
       await deps.audit.record({ at: deps.clock.now(), clientId: `webhook:${feedId}`, action: "webhook", detail: result });
       res.status(202).json({ ok: true, ...result });
     } catch (err) {

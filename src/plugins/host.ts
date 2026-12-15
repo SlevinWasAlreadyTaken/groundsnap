@@ -6,10 +6,12 @@ import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import express, { type RequestHandler, type Router } from "express";
 import { safeEqual, sha256 } from "../auth/secrets.js";
-import type { FeedChanges, FeedDescriptor, FeedService, FeedSource } from "../core/feeds.js";
+import type { FeedDescriptor, FeedService, FeedSource } from "../core/feeds.js";
+import type { CalendarSource } from "../core/ports.js";
 import type { Clock } from "../core/ports.js";
 import type { WidgetProvider } from "../core/widgets.js";
 import alertmanager from "./alertmanager/index.js";
+import googleCalendar from "./google-calendar/index.js";
 import anilist from "./anilist/index.js";
 import spotify from "./spotify/index.js";
 import {
@@ -19,13 +21,14 @@ import {
   type PluginContext,
   type PluginStore,
   type WebhookRequest,
+  type WebhookResult,
 } from "./types.js";
 import youtube from "./youtube/index.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyPlugin = GroundSnapPlugin<any>;
 
-export const BUILTIN_PLUGINS: AnyPlugin[] = [youtube, anilist, spotify, alertmanager];
+export const BUILTIN_PLUGINS: AnyPlugin[] = [googleCalendar, alertmanager, youtube, anilist, spotify];
 
 export interface FeedInstanceConfig {
   id: string;
@@ -40,7 +43,8 @@ export interface FeedInstanceConfig {
 
 function checkPlugin(value: unknown, from: string): AnyPlugin {
   const p = value as Partial<AnyPlugin> | undefined;
-  if (!p || typeof p !== "object" || typeof p.id !== "string" || typeof p.createSource !== "function" || !p.options) {
+  const makes = typeof p?.createSource === "function" || typeof p?.createCalendarSource === "function";
+  if (!p || typeof p !== "object" || typeof p.id !== "string" || !makes || !p.options) {
     throw new Error(`${from} does not export a GroundSnap plugin as its default export`);
   }
   if (p.apiVersion !== PLUGIN_API_VERSION) {
@@ -76,8 +80,10 @@ export interface PluginMount {
 /** What the HTTP layer needs to receive pushes for one feed at POST /hooks/<feed id>. */
 export interface WebhookMount {
   feedId: string;
-  authenticate(req: WebhookRequest): boolean;
-  receive(req: WebhookRequest): Promise<FeedChanges>;
+  /** A feed takes changes; a calendar is re-synced. */
+  target: "feed" | "calendar";
+  authenticate(req: WebhookRequest): Promise<boolean>;
+  receive(req: WebhookRequest): Promise<WebhookResult>;
 }
 
 export interface PluginHostDeps {
@@ -90,27 +96,46 @@ export interface PluginHostDeps {
 
 export interface BuiltFeeds {
   sources: FeedSource[];
+  /** Calendars from calendar plugins, to sync and merge with the iCal ones. */
+  calendars: CalendarSource[];
   mounts: PluginMount[];
   webhooks: WebhookMount[];
   /** Widgets need the FeedService, which needs the sources: call this once it exists. */
   widgets(feeds: FeedService): WidgetProvider[];
 }
 
-export function buildFeeds(configs: FeedInstanceConfig[], plugins: AnyPlugin[], deps: PluginHostDeps): BuiltFeeds {
+/**
+ * Builds plugin instances: feeds (configured under "feeds") and calendars from calendar plugins
+ * (configured under "sources", next to the iCal calendars).
+ */
+export function buildFeeds(
+  configs: FeedInstanceConfig[],
+  plugins: AnyPlugin[],
+  deps: PluginHostDeps,
+  calendarConfigs: FeedInstanceConfig[] = [],
+): BuiltFeeds {
   const byId = new Map(plugins.map((p) => [p.id, p]));
   const seen = new Set<string>();
-  const built: { plugin: AnyPlugin; instance: FeedInstance<unknown>; ctx: PluginContext; source: FeedSource; secret?: string }[] = [];
+  type Built = { plugin: AnyPlugin; instance: FeedInstance<unknown>; ctx: PluginContext; secret?: string } & (
+    | { target: "feed"; source: FeedSource }
+    | { target: "calendar"; calendar: CalendarSource }
+  );
+  const built: Built[] = [];
 
-  for (const cfg of configs) {
-    if (seen.has(cfg.id)) throw new Error(`Two feeds use the id "${cfg.id}"`);
+  const all = [...configs.map((c) => ({ cfg: c, target: "feed" as const })), ...calendarConfigs.map((c) => ({ cfg: c, target: "calendar" as const }))];
+  for (const { cfg, target } of all) {
+    const what = target === "feed" ? "Feed" : "Source";
+    if (seen.has(cfg.id)) throw new Error(`Two ${target === "feed" ? "feeds" : "sources"} use the id "${cfg.id}"`);
     seen.add(cfg.id);
     const plugin = byId.get(cfg.plugin);
-    if (!plugin) throw new Error(`Feed "${cfg.id}" uses unknown plugin "${cfg.plugin}" (known: ${[...byId.keys()].join(", ")})`);
+    if (!plugin) throw new Error(`${what} "${cfg.id}" uses unknown plugin "${cfg.plugin}" (known: ${[...byId.keys()].join(", ")})`);
+    if (target === "calendar" && !plugin.createCalendarSource) throw new Error(`Source "${cfg.id}": plugin "${plugin.id}" is not a calendar; list it under "feeds"`);
+    if (target === "feed" && !plugin.createSource) throw new Error(`Feed "${cfg.id}": plugin "${plugin.id}" is a calendar; list it under "sources"`);
     const parsed = plugin.options.safeParse(cfg.options);
     if (!parsed.success) {
       // Never echo option values: they may hold secrets.
       const where = parsed.error.issues.map((i) => i.path.join(".") || "(options)").join(", ");
-      throw new Error(`Feed "${cfg.id}": invalid options at ${where}`);
+      throw new Error(`${what} "${cfg.id}": invalid options at ${where}`);
     }
     const instance: FeedInstance<unknown> = {
       id: cfg.id,
@@ -119,23 +144,31 @@ export function buildFeeds(configs: FeedInstanceConfig[], plugins: AnyPlugin[], 
       options: parsed.data,
       ...(cfg.color ? { color: cfg.color } : {}),
     };
+    if (cfg.webhookSecret !== undefined && !plugin.webhook) throw new Error(`${what} "${cfg.id}": plugin "${plugin.id}" takes no webhook`);
+    if (cfg.webhookSecret !== undefined && cfg.webhookSecret.length < 24) {
+      throw new Error(`${what} "${cfg.id}": webhookSecret must be at least 24 characters`);
+    }
     const ctx: PluginContext = {
       fetch: deps.fetch,
       clock: deps.clock,
       store: deps.storeFor(cfg.id),
       publicUrl: deps.publicUrl,
       log: deps.log ?? ((m) => console.log(`[${plugin.id}] ${m}`)),
+      ...(cfg.webhookSecret !== undefined
+        ? { webhook: { url: new URL(`/hooks/${encodeURIComponent(cfg.id)}`, deps.publicUrl).href, secret: cfg.webhookSecret } }
+        : {}),
     };
-    if (cfg.webhookSecret !== undefined && !plugin.webhook) throw new Error(`Feed "${cfg.id}": plugin "${plugin.id}" takes no webhook`);
-    if (cfg.webhookSecret !== undefined && cfg.webhookSecret.length < 24) {
-      throw new Error(`Feed "${cfg.id}": webhookSecret must be at least 24 characters`);
+    if (plugin.webhook && cfg.webhookSecret === undefined) ctx.log(`${cfg.id}: no webhookSecret, so its webhook is off`);
+    const secret = cfg.webhookSecret !== undefined ? { secret: cfg.webhookSecret } : {};
+    if (target === "calendar") {
+      built.push({ plugin, instance, ctx, target, calendar: plugin.createCalendarSource!(instance, ctx), ...secret });
+      continue;
     }
-    if (plugin.webhook && cfg.webhookSecret === undefined) ctx.log(`feed ${cfg.id}: no webhookSecret, so its webhook is off`);
-    const source = plugin.createSource(instance, ctx);
+    const source = plugin.createSource!(instance, ctx);
     if (!source.fetchItems && cfg.webhookSecret === undefined) {
       throw new Error(`Feed "${cfg.id}" can only receive pushes: set webhookSecret, or the options that let it pull`);
     }
-    built.push({ plugin, instance, ctx, source, ...(cfg.webhookSecret !== undefined ? { secret: cfg.webhookSecret } : {}) });
+    built.push({ plugin, instance, ctx, target, source, ...secret });
   }
 
   const mounts: PluginMount[] = built
@@ -158,13 +191,14 @@ export function buildFeeds(configs: FeedInstanceConfig[], plugins: AnyPlugin[], 
 
   const webhooks: WebhookMount[] = built
     .filter((b) => b.plugin.webhook && b.secret !== undefined)
-    .map(({ plugin, instance, ctx, secret }) => {
+    .map(({ plugin, instance, ctx, secret, target }) => {
       const hook = plugin.webhook!;
       const key = secret!;
       return {
         feedId: instance.id,
-        authenticate(req) {
-          if (hook.verify) return hook.verify(req, key, instance);
+        target,
+        async authenticate(req) {
+          if (hook.verify) return hook.verify(req, key, instance, ctx);
           const header = req.headers.authorization ?? "";
           const token = header.startsWith("Bearer ") ? header.slice(7) : "";
           // Compare hashes so the check takes the same time whatever the token length.
@@ -174,15 +208,17 @@ export function buildFeeds(configs: FeedInstanceConfig[], plugins: AnyPlugin[], 
       };
     });
 
+  const feedsBuilt = built.flatMap((b) => (b.target === "feed" ? [b] : []));
   return {
-    sources: built.map((b) => b.source),
+    sources: feedsBuilt.map((b) => b.source),
+    calendars: built.flatMap((b) => (b.target === "calendar" ? [b.calendar] : [])),
     mounts,
     webhooks,
     widgets(feeds) {
       const out: WidgetProvider[] = [];
       for (const plugin of plugins) {
         if (!plugin.createWidgets) continue;
-        const instances: FeedDescriptor[] = built.filter((b) => b.plugin === plugin).map((b) => b.source.descriptor);
+        const instances: FeedDescriptor[] = feedsBuilt.filter((b) => b.plugin === plugin).map((b) => b.source.descriptor);
         if (instances.length === 0) continue;
         out.push(...plugin.createWidgets({ feeds, clock: deps.clock, instances }));
       }

@@ -13,11 +13,11 @@
  * Options:
  *   clientId, clientSecret: from your Spotify app ("env:VAR" to read them from the environment).
  */
-import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { FeedItem } from "../../core/feeds.js";
 import { FeedListWidget } from "../../core/feed-widgets.js";
-import { definePlugin, descriptorOf, type PluginContext } from "../types.js";
+import { oauthAccess, oauthSetup, type OAuthService } from "../oauth-connect.js";
+import { definePlugin, descriptorOf } from "../types.js";
 
 const options = z.object({
   clientId: z.string().min(10),
@@ -29,7 +29,6 @@ const AUTHORIZE_URL = "https://accounts.spotify.com/authorize";
 const TOKEN_URL = "https://accounts.spotify.com/api/token";
 const API = "https://api.spotify.com/v1";
 const SCOPES = "user-read-currently-playing user-read-recently-played";
-const STATE_TTL_MS = 10 * 60 * 1000;
 
 const image = z.object({ url: z.string(), width: z.number().nullable().optional() });
 const track = z.object({
@@ -49,7 +48,6 @@ const currentlyPlaying = z.object({
   item: track.nullable(),
 });
 const recentlyPlayed = z.object({ items: z.array(z.object({ played_at: z.string(), track })) });
-const tokenResponse = z.object({ access_token: z.string(), refresh_token: z.string().optional(), expires_in: z.number() });
 
 const smallestCover = (t: Track) => [...(t.album?.images ?? [])].sort((a, b) => (a.width ?? 0) - (b.width ?? 0)).at(-2)?.url ?? t.album?.images[0]?.url;
 
@@ -87,19 +85,13 @@ export function parseSpotify(current: unknown | null, recent: unknown, now: Date
   return items;
 }
 
-const basicAuth = (o: Options) => `Basic ${Buffer.from(`${o.clientId}:${o.clientSecret}`).toString("base64")}`;
-const redirectUri = (ctx: PluginContext, instanceId: string) => new URL(`/plugins/${instanceId}/callback`, ctx.publicUrl).href;
-
-async function tokenRequest(ctx: PluginContext, o: Options, body: URLSearchParams) {
-  const res = await ctx.fetch(TOKEN_URL, {
-    method: "POST",
-    headers: { authorization: basicAuth(o), "content-type": "application/x-www-form-urlencoded" },
-    body,
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!res.ok) throw new Error(`Spotify token endpoint: HTTP ${res.status}`);
-  return tokenResponse.parse(await res.json());
-}
+const SPOTIFY: OAuthService = {
+  name: "Spotify",
+  authorizeUrl: AUTHORIZE_URL,
+  tokenUrl: TOKEN_URL,
+  scopes: SCOPES,
+  clientAuth: "basic",
+};
 
 export default definePlugin({
   apiVersion: 1,
@@ -111,26 +103,15 @@ export default definePlugin({
   options,
 
   createSource(instance, ctx) {
-    let access: { token: string; expiresAt: number } | undefined;
-
-    async function accessToken(): Promise<string> {
-      if (access && access.expiresAt > ctx.clock.now().getTime() + 30_000) return access.token;
-      const refresh = await ctx.store.get("refresh_token");
-      if (!refresh) throw new Error("Spotify is not connected yet: use Connect on the admin page");
-      const t = await tokenRequest(ctx, instance.options, new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh }));
-      // Spotify may rotate the refresh token; keep the newest one.
-      if (t.refresh_token) await ctx.store.set("refresh_token", t.refresh_token);
-      access = { token: t.access_token, expiresAt: ctx.clock.now().getTime() + t.expires_in * 1000 };
-      return access.token;
-    }
+    const access = oauthAccess(SPOTIFY, instance, ctx);
 
     async function get(path: string): Promise<unknown | null> {
       const res = await ctx.fetch(`${API}${path}`, {
-        headers: { authorization: `Bearer ${await accessToken()}` },
+        headers: { authorization: `Bearer ${await access.token()}` },
         signal: AbortSignal.timeout(20_000),
       });
       if (res.status === 204) return null;
-      if (res.status === 401) access = undefined;
+      if (res.status === 401) access.invalidate();
       if (!res.ok) throw new Error(`Spotify ${path}: HTTP ${res.status}`);
       return res.json();
     }
@@ -160,63 +141,5 @@ export default definePlugin({
     ];
   },
 
-  setup: {
-    async status(_instance, ctx) {
-      const connected = Boolean(await ctx.store.get("refresh_token"));
-      return connected ? { connected } : { connected, detail: "Not connected: click Connect to sign in with Spotify." };
-    },
-
-    routes(router, instance, ctx, requireOwner) {
-      // Owner only: start the Spotify sign-in.
-      router.get("/connect", requireOwner, async (_req, res) => {
-        const state = randomBytes(24).toString("base64url");
-        await ctx.store.set(`state:${state}`, String(ctx.clock.now().getTime() + STATE_TTL_MS));
-        const url = new URL(AUTHORIZE_URL);
-        url.search = new URLSearchParams({
-          response_type: "code",
-          client_id: instance.options.clientId,
-          scope: SCOPES,
-          redirect_uri: redirectUri(ctx, instance.id),
-          state,
-        }).toString();
-        res.redirect(302, url.href);
-      });
-
-      // Spotify sends the browser back here. The owner cookie is SameSite=Strict and is not sent on
-      // this cross-site redirect, so the single-use state (only an owner can create one) is the check.
-      router.get("/callback", async (req, res) => {
-        const state = String(req.query.state ?? "");
-        const expires = state ? await ctx.store.get(`state:${state}`) : undefined;
-        if (state) await ctx.store.delete(`state:${state}`);
-        if (!expires || Number(expires) < ctx.clock.now().getTime()) {
-          res.status(400).type("text").send("This sign-in link expired. Start again from the admin page.");
-          return;
-        }
-        if (req.query.error || !req.query.code) {
-          res.status(400).type("text").send(`Spotify did not connect: ${String(req.query.error ?? "no code")}`);
-          return;
-        }
-        try {
-          const t = await tokenRequest(
-            ctx,
-            instance.options,
-            new URLSearchParams({ grant_type: "authorization_code", code: String(req.query.code), redirect_uri: redirectUri(ctx, instance.id) }),
-          );
-          if (!t.refresh_token) throw new Error("Spotify returned no refresh token");
-          await ctx.store.set("refresh_token", t.refresh_token);
-          ctx.log(`spotify ${instance.id}: connected`);
-          // A page with a link, not a redirect: the owner cookie (SameSite=Strict) is not sent on a
-          // redirect chain that began on Spotify, so /admin would ask to sign in again.
-          res
-            .status(200)
-            .set({ "Content-Security-Policy": "default-src 'none'", "Cache-Control": "no-store" })
-            .type("html")
-            .send('<!doctype html><meta charset="utf-8"><title>Spotify connected</title><p>Spotify is connected.</p><p><a href="/admin">Back to the admin page</a></p>');
-        } catch (err) {
-          ctx.log(`spotify ${instance.id}: ${String(err)}`);
-          res.status(502).type("text").send("Spotify sign-in failed. Check the client id, secret and redirect URI.");
-        }
-      });
-    },
-  },
+  setup: oauthSetup(SPOTIFY),
 });

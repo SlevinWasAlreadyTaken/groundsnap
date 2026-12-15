@@ -1,6 +1,6 @@
 # Plugins
 
-A plugin adds one kind of **feed**: a source of items that are not calendar events (monitoring alerts, videos, songs, mail alerts). It can also add widgets that show those items, a flow to connect an account, and a webhook receiver.
+A plugin adds one kind of **feed**: a source of items that are not calendar events (monitoring alerts, videos, songs, mail alerts), or one kind of **calendar source** (`domain: "calendar"`), whose events merge with the iCal calendars. It can also add widgets that show those items, a flow to connect an account, and a webhook receiver.
 
 Data reaches a feed in one or both ways:
 
@@ -19,6 +19,9 @@ With both, the scheduled pull is a resync that corrects any missed push. Widgets
 | `anilist` | Next episodes of the anime you follow, with air times | A public AniList user name, no token | `anime-week` |
 | `spotify` | Now playing and recently played | Your own Spotify app (client id and secret) and a one-time sign-in | `spotify-now` |
 | `alertmanager` | Prometheus alerts firing now, by push, pull or both | A webhook secret, and/or Alertmanager's URL | `alerts-now` |
+| `google-calendar` | A Google calendar through the Calendar API, with push updates | Your own Google Cloud OAuth client and a one-time sign-in | `agenda-today` (calendar) |
+
+Step-by-step setup for each, with links to the pages to visit: [setup/](setup/README.md).
 
 Feeds are configured in `config/sources.json`:
 
@@ -39,6 +42,22 @@ Feeds are configured in `config/sources.json`:
 - Any string `"env:NAME"` in `options` is read from the environment, so secrets stay in `.env`.
 - `webhookSecret` (on the feed, not in `options`) turns on the feed's webhook; see below.
 - Bad options stop the server at start-up with the path of the bad field, never its value.
+
+### Google Calendar
+
+A **calendar** plugin: configure it under `sources`, next to the iCal calendars, not under `feeds`. Its events are merged and deduplicated with the others (a meeting in Google and Proton shows once) and read with `calendar:read`.
+
+```json
+{ "id": "google", "label": "Google", "plugin": "google-calendar", "color": "#1a73e8",
+  "webhookSecret": "env:GOOGLE_CALENDAR_WEBHOOK_SECRET",
+  "options": { "clientId": "env:GOOGLE_CLIENT_ID", "clientSecret": "env:GOOGLE_CLIENT_SECRET", "calendarId": "primary" } }
+```
+
+- Pull: `events.list` over the sync window, at every calendar sync. Scope `calendar.events.readonly` only.
+- Push: with `webhookSecret` and an https `PUBLIC_URL`, the plugin opens a Google watch channel to `/hooks/<id>` and renews it a day before it expires. Google's notification carries no data, only "something changed", so the plugin answers `RESYNC` and GroundSnap pulls that calendar at once. The channel token is the webhook secret.
+- The admin page says which mode is on: *Push on until …*, *Pull only …*, or *Push failed, pull still works: …*.
+
+Setup: [setup/google-calendar.md](setup/google-calendar.md).
 
 ### Alertmanager (Prometheus)
 
@@ -96,6 +115,12 @@ Any feed whose plugin has a `webhook` accepts pushes at `POST <PUBLIC_URL>/hooks
 - Bodies over 1 MB are refused; calls are rate limited and logged in the audit log (`webhook`, `webhook_rejected`).
 - Answers: `202` with how many items were added or removed, `401` for a bad secret, `400` for a payload the plugin cannot read (never echoed back), `404` for an unknown feed.
 - A secret must be at least 24 characters. Generate one with `openssl rand -base64 32`.
+- Calendar plugins take pushes the same way, at `/hooks/<source id>`.
+
+Two kinds of push:
+
+- **With data** (Alertmanager): `receive` returns the changed items, applied at once.
+- **Notify only** (Google Calendar, Microsoft Graph, Gmail via Pub/Sub): the call only says something changed. `receive` returns `RESYNC`, and GroundSnap runs that source's pull now. Concurrent resyncs of one source share one pull. A handshake or a stale call returns `{ upsert: [], remove: [] }`, which does nothing.
 
 ## Reading feeds
 
@@ -164,12 +189,15 @@ What the context gives a plugin:
 | `store` | A small key-value store for this feed instance (`get`, `set`, `delete`), kept in the database. For tokens and sign-in state. |
 | `publicUrl` | The server's public origin, to build OAuth redirect URIs. |
 | `log` | Log a message. Never log secrets. |
+| `webhook` | `{ url, secret }` when the instance has a `webhookSecret`: the address and token to register with a tool that subscribes by API (Google's watch channels). |
 
 Optional parts:
 
 - `createWidgets({ feeds, clock, instances })` returns widgets. Most are a `FeedListWidget` (see [`src/core/feed-widgets.ts`](../src/core/feed-widgets.ts)) with a query.
-- `webhook` adds push: `receive(req, instance, ctx)` turns the payload (`req.body`, parsed JSON; `req.raw`, the bytes) into `{ upsert: [...items], remove: [...ids] }`. The server handles the route, the secret, limits and audit. Add `verify(req, secret, instance)` only for a tool that signs its payloads. A push-only plugin returns a source without `fetchItems`. The Alertmanager plugin is the reference.
-- `setup` adds an account connection: `status()` for the admin page, and `routes(router, instance, ctx, requireOwner)` mounted under `/plugins/<feed id>/`. A `connect` route is linked from the admin page. Protect owner-only routes with `requireOwner`. An OAuth callback arrives without the owner's cookie (it comes from another site), so check a single-use `state` you saved in `store` instead. The Spotify plugin is the reference.
+- `webhook` adds push: `receive(req, instance, ctx)` turns the payload (`req.body`, parsed JSON; `req.raw`, the bytes) into `{ upsert: [...items], remove: [...ids] }`. The server handles the route, the secret, limits and audit. Return `RESYNC` (from `types.ts`) when the payload only says something changed. Add `verify(req, secret, instance, ctx)` (may be async) only for a tool that signs its payloads. A push-only plugin returns a source without `fetchItems`. The Alertmanager plugin is the reference.
+- `createCalendarSource(instance, ctx)` instead of `createSource`, with `domain: "calendar"`, makes a calendar plugin: it returns `{ descriptor, fetchEvents(window) }` and is configured under `sources`. Google Calendar is the reference.
+- `setup` adds an account connection. For a standard OAuth provider, `oauthSetup` and `oauthAccess` in [`src/plugins/oauth-connect.ts`](../src/plugins/oauth-connect.ts) do the whole flow (Spotify and Google use them).
+- `setup`, written by hand: `status()` for the admin page, and `routes(router, instance, ctx, requireOwner)` mounted under `/plugins/<feed id>/`. A `connect` route is linked from the admin page. Protect owner-only routes with `requireOwner`. An OAuth callback arrives without the owner's cookie (it comes from another site), so check a single-use `state` you saved in `store` instead. The Spotify plugin is the reference.
 
 Guidelines:
 

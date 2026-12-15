@@ -12,5 +12,6 @@ Status: `proposed`, `accepted` or `superseded`.
 | 0005 | [Feeds and an in-process plugin system](0005-plugins-and-feeds.md) | accepted |
 | 0006 | [Business-first positioning](0006-business-first-positioning.md) | accepted |
 | 0007 | [Feeds take pushes (webhooks) as well as pulls](0007-push-and-pull-feeds.md) | accepted |
+| 0008 | [Calendar plugins, and pushes that trigger a resync](0008-calendar-plugins-and-resync.md) | accepted |
 
 Still open (see the spec): licence and business model, hosting for individuals, widget spec format, companion app stack, connector contract format (OpenAPI / JSON Schema).

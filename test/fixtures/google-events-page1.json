@@ -1,0 +1,5 @@
+{"kind":"calendar#events","summary":"me@example.com","nextPageToken":"page2","items":[
+ {"id":"evt1_20261215T090000Z","iCalUID":"shared-meeting@example.com","status":"confirmed","summary":"Team sync","location":"Room 2","start":{"dateTime":"2026-12-15T10:00:00+01:00","timeZone":"Europe/Paris"},"end":{"dateTime":"2026-12-15T11:00:00+01:00","timeZone":"Europe/Paris"},"recurringEventId":"evt1","eventType":"default"},
+ {"id":"cancelled1","iCalUID":"gone@google.com","status":"cancelled","summary":"Cancelled thing","start":{"dateTime":"2026-12-15T14:00:00Z"},"end":{"dateTime":"2026-12-15T15:00:00Z"}},
+ {"id":"wl1","iCalUID":"wl@google.com","status":"confirmed","eventType":"workingLocation","summary":"Home","start":{"date":"2026-12-15"},"end":{"date":"2026-12-16"}}
+]}

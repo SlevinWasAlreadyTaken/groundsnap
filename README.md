@@ -51,7 +51,7 @@ curl -H "Authorization: Bearer gs_dt_..." localhost:8080/widgets/agenda-today/da
 
 Every client and device token can be revoked from the admin page, and every call is logged there.
 
-**Add feeds.** Under `feeds` in `config/sources.json`; see [docs/plugins.md](docs/plugins.md). Spotify needs a one-time **Connect** on the admin page.
+**Add sources and feeds.** Step-by-step guides, with links to the pages to visit: [docs/setup/](docs/setup/README.md). Start with your calendars: [Google Calendar](docs/setup/google-calendar.md) (API with push updates, or the iCal link) and [Proton Calendar](docs/setup/proton-calendar.md). Writing your own: [docs/plugins.md](docs/plugins.md).
 
 How access works: [docs/decisions/0004-oauth-authorization-server.md](docs/decisions/0004-oauth-authorization-server.md).
 
