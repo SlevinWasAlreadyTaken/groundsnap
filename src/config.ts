@@ -19,6 +19,8 @@ const feedSchema = z.object({
   refreshMinutes: z.number().int().min(1).optional(),
   /** Plugin options. Any string "env:VAR_NAME" is read from the environment. */
   options: z.record(z.string(), z.unknown()).default({}),
+  /** Secret for the feed's webhook at POST /hooks/<id>. Write "env:VAR_NAME". */
+  webhookSecret: z.string().min(1).optional(),
 });
 
 const fileSchema = z.object({
@@ -95,7 +97,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ownerPassword,
     ...(trustProxy !== undefined ? { trustProxy } : {}),
     sources: file.sources.map((s) => ({ ...s, url: resolveSecret(s.url, env) })),
-    feeds: file.feeds.map((f) => ({ ...f, options: resolveSecrets(f.options, env) as Record<string, unknown> })),
+    feeds: file.feeds.map((f) => ({
+      ...f,
+      options: resolveSecrets(f.options, env) as Record<string, unknown>,
+      ...(f.webhookSecret !== undefined ? { webhookSecret: resolveSecret(f.webhookSecret, env) } : {}),
+    })),
     plugins: file.plugins,
   };
 }

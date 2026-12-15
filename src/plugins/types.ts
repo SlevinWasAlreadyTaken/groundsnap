@@ -8,7 +8,7 @@
  */
 import type { Router, RequestHandler } from "express";
 import type { z } from "zod";
-import type { FeedDescriptor, FeedDomain, FeedService, FeedSource } from "../core/feeds.js";
+import type { FeedChanges, FeedDescriptor, FeedDomain, FeedService, FeedSource } from "../core/feeds.js";
 import type { Clock } from "../core/ports.js";
 import type { WidgetProvider } from "../core/widgets.js";
 
@@ -58,6 +58,29 @@ export interface PluginSetup<Options> {
   routes(router: Router, instance: FeedInstance<Options>, ctx: PluginContext, requireOwner: RequestHandler): void;
 }
 
+/** An incoming webhook call, as the plugin sees it. */
+export interface WebhookRequest {
+  /** Parsed JSON body, or undefined if the body is not JSON. */
+  body: unknown;
+  /** Raw body bytes, for signature checks (HMAC over the exact payload). */
+  raw: Buffer;
+  /** Lowercased header names. */
+  headers: Record<string, string | undefined>;
+}
+
+/**
+ * Push: the outside tool calls POST /hooks/<feed id>. The server handles transport (route, size
+ * limit, rate limit, audit); the plugin only translates the payload into FeedChanges.
+ *
+ * Authentication: by default the server requires `Authorization: Bearer <webhookSecret>`, with
+ * webhookSecret set on the feed in the config. A tool that signs its payload instead (an HMAC
+ * header) implements `verify`; the feed's webhookSecret is passed to it as the shared key.
+ */
+export interface PluginWebhook<Options> {
+  verify?(req: WebhookRequest, secret: string, instance: FeedInstance<Options>): boolean;
+  receive(req: WebhookRequest, instance: FeedInstance<Options>, ctx: PluginContext): FeedChanges | Promise<FeedChanges>;
+}
+
 export interface GroundSnapPlugin<Options = unknown> {
   apiVersion: typeof PLUGIN_API_VERSION;
   /** Used as "plugin" in the config, e.g. "youtube". Lowercase letters, digits, dashes. */
@@ -71,6 +94,8 @@ export interface GroundSnapPlugin<Options = unknown> {
   createSource(instance: FeedInstance<Options>, ctx: PluginContext): FeedSource;
   createWidgets?(ctx: WidgetContext): WidgetProvider[];
   setup?: PluginSetup<Options>;
+  /** Optional push. A source may also have no fetchItems at all (push only). */
+  webhook?: PluginWebhook<Options>;
 }
 
 /** Identity helper that keeps the Options type inferred from the schema. */

@@ -1,6 +1,6 @@
 /** FeedRepository adapters: SQLite for the server, in-memory for tests. */
 import type { DatabaseSync } from "node:sqlite";
-import type { FeedItem, FeedQuery, FeedRepository, FeedSyncState, StoredFeedItem } from "../../core/feeds.js";
+import type { FeedChanges, FeedItem, FeedQuery, FeedRepository, FeedSyncState, StoredFeedItem } from "../../core/feeds.js";
 
 function matches(item: StoredFeedItem, q: FeedQuery): boolean {
   if (q.sourceIds && !q.sourceIds.includes(item.sourceId)) return false;
@@ -27,6 +27,21 @@ export class InMemoryFeedRepository implements FeedRepository {
   async replaceItems(sourceId: string, items: FeedItem[], at: Date) {
     this.items.set(sourceId, items.map((i) => ({ ...i, sourceId })));
     this.states.set(sourceId, { sourceId, lastSuccessAt: at, lastAttemptAt: at, lastError: null, itemCount: items.length });
+  }
+  async applyChanges(sourceId: string, changes: FeedChanges, at: Date) {
+    const drop = new Set([...changes.remove, ...changes.upsert.map((i) => i.id)]);
+    const kept = (this.items.get(sourceId) ?? []).filter((i) => !drop.has(i.id));
+    const next = [...kept, ...changes.upsert.map((i) => ({ ...i, sourceId }))];
+    this.items.set(sourceId, next);
+    // A push is not a pull: keep lastAttemptAt so the scheduled resync still happens.
+    const prev = this.states.get(sourceId);
+    this.states.set(sourceId, {
+      sourceId,
+      lastSuccessAt: at,
+      lastAttemptAt: prev?.lastAttemptAt ?? null,
+      lastError: prev?.lastError ?? null,
+      itemCount: next.length,
+    });
   }
   async recordFailure(sourceId: string, error: string, at: Date) {
     const prev = this.states.get(sourceId);
@@ -93,6 +108,32 @@ export class SqliteFeedRepository implements FeedRepository {
              error = NULL, item_count = excluded.item_count`,
         )
         .run(sourceId, at.getTime(), at.getTime(), items.length);
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  async applyChanges(sourceId: string, changes: FeedChanges, at: Date): Promise<void> {
+    const ins = this.db.prepare(
+      "INSERT OR REPLACE INTO feed_items (source_id, item_id, kind, published_ms, starts_ms, item) VALUES (?, ?, ?, ?, ?, ?)",
+    );
+    const del = this.db.prepare("DELETE FROM feed_items WHERE source_id = ? AND item_id = ?");
+    this.db.exec("BEGIN");
+    try {
+      for (const id of changes.remove) del.run(sourceId, id);
+      for (const i of changes.upsert) {
+        ins.run(sourceId, i.id, i.kind, i.publishedAt?.getTime() ?? null, i.startsAt?.getTime() ?? null, JSON.stringify(i));
+      }
+      const { n } = this.db.prepare("SELECT COUNT(*) AS n FROM feed_items WHERE source_id = ?").get(sourceId) as { n: number };
+      this.db
+        .prepare(
+          // A push is not a pull: attempt_ms and error belong to the scheduled resync.
+          `INSERT INTO feed_sync (source_id, success_ms, attempt_ms, error, item_count) VALUES (?, ?, NULL, NULL, ?)
+           ON CONFLICT(source_id) DO UPDATE SET success_ms = excluded.success_ms, item_count = excluded.item_count`,
+        )
+        .run(sourceId, at.getTime(), n);
       this.db.exec("COMMIT");
     } catch (err) {
       this.db.exec("ROLLBACK");

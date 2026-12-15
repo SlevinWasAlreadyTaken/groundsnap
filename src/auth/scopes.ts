@@ -7,6 +7,7 @@ export const SCOPES = {
   "calendar:read": "Read your merged calendars",
   "media:read": "Read your media feeds (YouTube, AniList, Spotify)",
   "mail:read": "Read alerts extracted from your mail (listings, tickets)",
+  "ops:read": "Read operations data: monitoring alerts, incidents",
   "widgets:read": "Read widget snapshots (summaries built from the scopes above)",
 } as const;
 

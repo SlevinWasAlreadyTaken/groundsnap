@@ -91,6 +91,7 @@ export interface FeedRow {
   domain: string;
   lastSuccessAt: string | null;
   lastError: string | null;
+  webhookUrl?: string;
   setup?: { connected: boolean; detail?: string };
 }
 
@@ -147,7 +148,8 @@ export function adminPage(v: AdminView, allScopes: readonly Scope[]): string {
               : `<a href="/plugins/${encodeURIComponent(f.id)}/connect"><b>Connect</b></a><br><span class="muted">${esc(f.setup.detail ?? "")}</span>`
             : "";
           const state = f.setup && !f.setup.connected ? "" : f.lastError ? `<span style="color:#A3261C">${esc(f.lastError)}</span>` : f.lastSuccessAt ? "ok" : "";
-          return `<tr><td><b>${esc(f.label)}</b> <span class="muted">${esc(f.plugin)} · ${esc(f.domain)}</span></td><td>${isoWhen(
+          const hook = f.webhookUrl ? `<br><span class="muted">Webhook: <code>POST ${esc(f.webhookUrl)}</code></span>` : "";
+          return `<tr><td><b>${esc(f.label)}</b> <span class="muted">${esc(f.plugin)} · ${esc(f.domain)}</span>${hook}</td><td>${isoWhen(
             f.lastSuccessAt,
           )}</td><td>${[state, setup].filter(Boolean).join("<br>")}</td></tr>`;
         })

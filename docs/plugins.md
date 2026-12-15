@@ -1,8 +1,13 @@
 # Plugins
 
-A plugin adds one kind of **feed**: a source of items that are not calendar events (videos, anime episodes, songs, mail alerts). It can also add widgets that show those items, and a flow to connect an account.
+A plugin adds one kind of **feed**: a source of items that are not calendar events (monitoring alerts, videos, songs, mail alerts). It can also add widgets that show those items, a flow to connect an account, and a webhook receiver.
 
-GroundSnap pulls each feed on its own schedule and stores the result. Widgets and AI agents read that stored snapshot, so a client request never waits on YouTube or Spotify, and an outage there only makes the data older (the age is always shown).
+Data reaches a feed in one or both ways:
+
+- **Pull:** GroundSnap asks the tool on the feed's schedule and stores the full answer (a snapshot).
+- **Push:** the tool calls GroundSnap's webhook when something changes (`POST /hooks/<feed id>`), and GroundSnap applies the change.
+
+With both, the scheduled pull is a resync that corrects any missed push. Widgets and AI agents always read the stored data, so a client request never waits on the outside tool, and an outage there only makes the data older (the age is always shown).
 
 > **Plugins run inside the server, with its rights.** A plugin can read your configuration, your database and the network. Only install plugins whose code you have read or whose author you trust.
 
@@ -13,6 +18,7 @@ GroundSnap pulls each feed on its own schedule and stores the result. Widgets an
 | `youtube` | Latest videos from chosen channels | Channel ids (`UC…`), no key | `youtube-latest` |
 | `anilist` | Next episodes of the anime you follow, with air times | A public AniList user name, no token | `anime-week` |
 | `spotify` | Now playing and recently played | Your own Spotify app (client id and secret) and a one-time sign-in | `spotify-now` |
+| `alertmanager` | Prometheus alerts firing now, by push, pull or both | A webhook secret, and/or Alertmanager's URL | `alerts-now` |
 
 Feeds are configured in `config/sources.json`:
 
@@ -31,7 +37,37 @@ Feeds are configured in `config/sources.json`:
 - `id` is yours to choose (lowercase, digits, dashes). It appears in URLs and in the data.
 - `refreshMinutes` overrides the plugin's default interval.
 - Any string `"env:NAME"` in `options` is read from the environment, so secrets stay in `.env`.
+- `webhookSecret` (on the feed, not in `options`) turns on the feed's webhook; see below.
 - Bad options stop the server at start-up with the path of the bad field, never its value.
+
+### Alertmanager (Prometheus)
+
+Readable with the `ops:read` scope. Push and pull can be used alone or together:
+
+```json
+{ "id": "prod", "label": "Production", "plugin": "alertmanager",
+  "webhookSecret": "env:ALERTMANAGER_WEBHOOK_SECRET",
+  "options": { "url": "http://alertmanager:9093" } }
+```
+
+- **Push** (alerts show within seconds): add a receiver in `alertmanager.yml`. Keep `send_resolved: true`, so resolved alerts disappear.
+
+  ```yaml
+  receivers:
+    - name: groundsnap
+      webhook_configs:
+        - url: https://groundsnap.example/hooks/prod
+          send_resolved: true
+          http_config:
+            authorization:
+              type: Bearer
+              credentials_file: /etc/alertmanager/groundsnap-secret   # same value as ALERTMANAGER_WEBHOOK_SECRET
+  ```
+
+  Then route the alerts you want to that receiver (with `continue: true` if they also go to your pager).
+- **Pull** (works when Alertmanager cannot reach GroundSnap): set `options.url`. GroundSnap reads `GET /api/v2/alerts` every 5 minutes. `options.token` adds a Bearer token if Alertmanager sits behind an authenticating proxy. Silenced and inhibited alerts are left out unless `includeSuppressed` is true.
+
+Each alert is an item of kind `alert`: the title is the `summary` annotation (or the alert name), the subtitle is severity, service or job, and instance, and `data` holds the severity, description, runbook URL and labels. The `alerts-now` widget puts the most severe, longest-running alert on top.
 
 ### YouTube
 
@@ -52,9 +88,18 @@ A new Spotify app starts in development mode, which limits who can use it; check
 
 GroundSnap asks for `user-read-currently-playing` and `user-read-recently-played` only. The refresh token is stored in GroundSnap's database; the client secret only ever goes to Spotify's token endpoint.
 
+## Webhooks
+
+Any feed whose plugin has a `webhook` accepts pushes at `POST <PUBLIC_URL>/hooks/<feed id>` once `webhookSecret` is set. The admin page shows the address.
+
+- The caller sends `Authorization: Bearer <webhookSecret>`. A plugin for a tool that signs its payloads instead (an HMAC header, like GitHub or Stripe) checks the signature itself, with the same secret as the key.
+- Bodies over 1 MB are refused; calls are rate limited and logged in the audit log (`webhook`, `webhook_rejected`).
+- Answers: `202` with how many items were added or removed, `401` for a bad secret, `400` for a payload the plugin cannot read (never echoed back), `404` for an unknown feed.
+- A secret must be at least 24 characters. Generate one with `openssl rand -base64 32`.
+
 ## Reading feeds
 
-- **AI agents (MCP):** with the `media:read` scope (or `mail:read` for mail feeds), a client gets two tools: `list_feeds` and `get_feed_items` (filters: feed ids, kinds, `published_since`, or `starts_from` + `starts_to` for upcoming items).
+- **AI agents (MCP):** with the `media:read`, `mail:read` or `ops:read` scope, a client gets two tools: `list_feeds` and `get_feed_items` (filters: feed ids, kinds, `published_since`, or `starts_from` + `starts_to` for upcoming items).
 - **Widgets:** with `widgets:read`, `GET /widgets/<id>/data`. Every feed widget returns `items`, the freshness of each feed under `sources`, and for some a `highlight` (Spotify's now playing).
 
 Each item has the same shape:
@@ -82,7 +127,7 @@ export default {
   id: "weather",                    // used as "plugin" in the config
   name: "Weather",
   description: "Today's forecast.",
-  domain: "media",                  // which scope can read it: "media" or "mail"
+  domain: "media",                  // which scope can read it: "media", "mail" or "ops"
   defaultRefreshMinutes: 60,
   options: z.object({ city: z.string() }),   // validated before the plugin runs
 
@@ -123,6 +168,7 @@ What the context gives a plugin:
 Optional parts:
 
 - `createWidgets({ feeds, clock, instances })` returns widgets. Most are a `FeedListWidget` (see [`src/core/feed-widgets.ts`](../src/core/feed-widgets.ts)) with a query.
+- `webhook` adds push: `receive(req, instance, ctx)` turns the payload (`req.body`, parsed JSON; `req.raw`, the bytes) into `{ upsert: [...items], remove: [...ids] }`. The server handles the route, the secret, limits and audit. Add `verify(req, secret, instance)` only for a tool that signs its payloads. A push-only plugin returns a source without `fetchItems`. The Alertmanager plugin is the reference.
 - `setup` adds an account connection: `status()` for the admin page, and `routes(router, instance, ctx, requireOwner)` mounted under `/plugins/<feed id>/`. A `connect` route is linked from the admin page. Protect owner-only routes with `requireOwner`. An OAuth callback arrives without the owner's cookie (it comes from another site), so check a single-use `state` you saved in `store` instead. The Spotify plugin is the reference.
 
 Guidelines:

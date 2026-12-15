@@ -11,9 +11,10 @@ Done:
 - Widget REST API: `GET /widgets`, `/widgets/{id}`, `/widgets/{id}/data`. Audit log on the admin page.
 - Dockerfile + docker-compose. Tests: `npm test`.
 - OAuth 2.1 authorization server (`src/auth`, decision 0004): discovery, dynamic registration, PKCE, owner consent page, rotating refresh tokens, RFC 8707 audience, scopes per data domain. Device tokens for widgets. Admin page `/admin` (clients, device tokens, revoke, audit). Verified with the MCP SDK's own OAuth client: `scripts/oauth-smoke.ts`.
-- Feeds + plugin system (decision 0005, `docs/plugins.md`): generic `FeedItem` domain in `src/core/feeds.ts`, plugin contract in `src/plugins/types.ts`, host in `src/plugins/host.ts`. Built-ins: YouTube (RSS), AniList (GraphQL), Spotify (OAuth app, Connect on admin page). MCP tools `list_feeds`, `get_feed_items` (media:read / mail:read). Config `feeds` + `plugins` in `config/sources.json`.
+- Feeds + plugin system (decision 0005, `docs/plugins.md`): generic `FeedItem` domain in `src/core/feeds.ts`, plugin contract in `src/plugins/types.ts`, host in `src/plugins/host.ts`. Built-ins: Alertmanager (push + pull, `ops` domain), YouTube (RSS), AniList (GraphQL), Spotify (OAuth app, Connect on admin page). MCP tools `list_feeds`, `get_feed_items` (media:read / mail:read / ops:read). Config `feeds` + `plugins` in `config/sources.json`.
+- Webhooks (decision 0007): `POST /hooks/<feed id>`, Bearer `webhookSecret` per feed. Core takes snapshots (pull) and `FeedChanges` (push, `FeedService.ingest`); plugins only translate payloads (`webhook.receive`). A push never moves the pull schedule: the pull resyncs.
 
-Next, in order (agreed with the user 2026-12-14):
+Next, in order (agreed with the user 2026-12-14; observability plugin + webhooks done first on 2026-12-15):
 2. Mail source via Proton Mail Bridge (IMAP), with optional Claude extraction of Leboncoin / Jinka / Trainline alert emails.
 3. "Morning" widget combining calendar, media and mail, with an optional Claude summary line.
 4. Teams (positioning is business-first, decision 0006): sign-in with company accounts (OIDC: Google Workspace, Microsoft Entra), per-person data access, write actions with human approval, Postgres.

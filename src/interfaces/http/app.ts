@@ -7,6 +7,7 @@
  *   POST /mcp                                                 MCP, bearer token required
  *   GET /widgets, /widgets/:id, /widgets/:id/data             widget API, bearer token with widgets:read
  *   /plugins/<feed id>/*                                      a plugin's account connection (e.g. Spotify sign-in)
+ *   POST /hooks/<feed id>                                     a push from an outside tool (webhook), feed secret required
  *   GET /health                                               liveness, no auth
  */
 import express, { type NextFunction, type Request, type Response } from "express";
@@ -18,7 +19,7 @@ import type { Principal } from "../../auth/principal.js";
 import { ALL_SCOPES } from "../../auth/scopes.js";
 import type { OwnerPassword, SessionSigner } from "../../auth/secrets.js";
 import type { AuthStore } from "../../auth/store.js";
-import type { PluginMount } from "../../plugins/host.js";
+import type { PluginMount, WebhookMount } from "../../plugins/host.js";
 import { buildMcpServer, type McpDeps } from "../mcp/server.js";
 import { requireToken } from "./bearer.js";
 import { adminPage, consentPage, layout, loginPage, type AdminView } from "./pages.js";
@@ -36,6 +37,8 @@ export interface AppDeps extends McpDeps {
   rateLimit?: boolean;
   /** Plugin instances with an account connection flow. */
   plugins?: PluginMount[];
+  /** Feeds that accept pushes at POST /hooks/<feed id>. */
+  webhooks?: WebhookMount[];
 }
 
 const SESSION_COOKIE = "gs_owner";
@@ -162,6 +165,7 @@ export function createApp(deps: AppDeps): express.Express {
   const adminView = async (extra?: Partial<AdminView>): Promise<AdminView> => {
     const fresh = deps.feeds ? await deps.feeds.freshness() : {};
     const mounts = new Map((deps.plugins ?? []).map((m) => [m.instanceId, m]));
+    const hooks = new Set((deps.webhooks ?? []).map((h) => h.feedId));
     const feeds = await Promise.all(
       (deps.feeds?.descriptors() ?? []).map(async (d) => {
         const mount = mounts.get(d.id);
@@ -172,6 +176,7 @@ export function createApp(deps: AppDeps): express.Express {
           domain: d.domain,
           lastSuccessAt: fresh[d.id]?.last_success_at ?? null,
           lastError: fresh[d.id]?.last_error ?? null,
+          ...(hooks.has(d.id) ? { webhookUrl: new URL(`/hooks/${encodeURIComponent(d.id)}`, origin).href } : {}),
           ...(mount ? { setup: await mount.status().catch(() => ({ connected: false, detail: "Status unavailable" })) } : {}),
         };
       }),
@@ -248,6 +253,43 @@ export function createApp(deps: AppDeps): express.Express {
   for (const mount of deps.plugins ?? []) {
     app.use(`/plugins/${encodeURIComponent(mount.instanceId)}`, limiter(30), mount.router(requireOwner));
   }
+
+  // ---- Webhooks (push from outside tools) ------------------------------------------------
+  // Transport only: auth, size and rate limits, audit. The plugin turns the payload into changes.
+  const hooks = new Map((deps.webhooks ?? []).map((h) => [h.feedId, h]));
+  const rawBody = express.raw({ type: () => true, limit: "1mb" });
+  app.post("/hooks/:feedId", limiter(600), rawBody, async (req, res, next) => {
+    try {
+      const feedId = String(req.params.feedId);
+      const hook = hooks.get(feedId);
+      if (!hook || !deps.feeds) return void res.status(404).json({ error: "unknown webhook" });
+      const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      let body: unknown;
+      try {
+        body = raw.length ? JSON.parse(raw.toString("utf8")) : undefined;
+      } catch {
+        body = undefined;
+      }
+      const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : v]));
+      const request = { body, raw, headers };
+      if (!hook.authenticate(request)) {
+        await deps.audit.record({ at: deps.clock.now(), clientId: `webhook:${feedId}`, action: "webhook_rejected" });
+        return void res.status(401).json({ error: "unauthorized" });
+      }
+      let changes;
+      try {
+        changes = await hook.receive(request);
+      } catch {
+        // Never echo the payload back: it may hold internal data.
+        return void res.status(400).json({ error: "payload not understood" });
+      }
+      const result = await deps.feeds.ingest(feedId, changes);
+      await deps.audit.record({ at: deps.clock.now(), clientId: `webhook:${feedId}`, action: "webhook", detail: result });
+      res.status(202).json({ ok: true, ...result });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   // ---- MCP ------------------------------------------------------------------------------
   const anyToken = requireToken(deps.provider, resourceMetadataUrl);

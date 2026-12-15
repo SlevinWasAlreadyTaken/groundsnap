@@ -10,7 +10,7 @@
 import type { Clock } from "./ports.js";
 
 /** Which kind of data a feed holds. It decides which OAuth scope can read it ("media:read", ...). */
-export type FeedDomain = "media" | "mail";
+export type FeedDomain = "media" | "mail" | "ops";
 
 export interface FeedDescriptor {
   /** Instance id from the config, e.g. "youtube". */
@@ -45,9 +45,22 @@ export interface FeedItem {
   data?: Record<string, unknown>;
 }
 
+/**
+ * A feed gets data in one or both ways:
+ * - pull: `fetchItems` returns the full current set, on the feed's schedule (a snapshot);
+ * - push: the outside tool sends events (a webhook), turned into FeedChanges and given to
+ *   FeedService.ingest. A push-only feed has no fetchItems.
+ * When a feed does both, each pull is a full resync that corrects any missed event.
+ */
 export interface FeedSource {
   readonly descriptor: FeedDescriptor;
-  fetchItems(): Promise<FeedItem[]>;
+  fetchItems?(): Promise<FeedItem[]>;
+}
+
+/** Incremental update from a push: items to add or replace, and item ids to drop. */
+export interface FeedChanges {
+  upsert: FeedItem[];
+  remove: string[];
 }
 
 export interface StoredFeedItem extends FeedItem {
@@ -75,6 +88,8 @@ export interface FeedSyncState {
 export interface FeedRepository {
   /** Replace a source's items with a fresh snapshot, atomically. */
   replaceItems(sourceId: string, items: FeedItem[], at: Date): Promise<void>;
+  /** Apply a push: upsert and remove items, atomically. */
+  applyChanges(sourceId: string, changes: FeedChanges, at: Date): Promise<void>;
   recordFailure(sourceId: string, error: string, at: Date): Promise<void>;
   query(q: FeedQuery): Promise<StoredFeedItem[]>;
   syncState(sourceId: string): Promise<FeedSyncState | undefined>;
@@ -114,6 +129,7 @@ export class FeedService {
     return Promise.all(
       this.sources.map(async (source): Promise<FeedSyncResult> => {
         const { id, refreshMinutes } = source.descriptor;
+        if (!source.fetchItems) return { sourceId: id, ok: true, skipped: true };
         if (!force) {
           const state = await this.repo.syncState(id);
           const last = state?.lastAttemptAt?.getTime() ?? 0;
@@ -130,6 +146,15 @@ export class FeedService {
         }
       }),
     );
+  }
+
+  /** Applies events pushed by an outside tool (through a webhook) to one feed. */
+  async ingest(sourceId: string, changes: FeedChanges): Promise<{ upserted: number; removed: number }> {
+    if (!this.byId.has(sourceId)) throw new Error(`Unknown feed: ${sourceId}`);
+    const upsert = dedupe(changes.upsert);
+    const remove = [...new Set(changes.remove)];
+    await this.repo.applyChanges(sourceId, { upsert, remove }, this.clock.now());
+    return { upserted: upsert.length, removed: remove.length };
   }
 
   query(q: FeedQuery): Promise<StoredFeedItem[]> {

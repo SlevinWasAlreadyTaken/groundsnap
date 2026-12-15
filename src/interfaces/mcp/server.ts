@@ -46,6 +46,7 @@ export function buildMcpServer(deps: McpDeps, principal: Principal): McpServer {
   const domains: FeedDomain[] = [];
   if (hasScope(principal, "media:read")) domains.push("media");
   if (hasScope(principal, "mail:read")) domains.push("mail");
+  if (hasScope(principal, "ops:read")) domains.push("ops");
   if (deps.feeds && domains.length > 0) registerFeedTools(server, deps.feeds, domains, audit);
   return server;
 }
@@ -109,7 +110,7 @@ function registerFeedTools(server: McpServer, feeds: FeedService, domains: FeedD
     "list_feeds",
     {
       title: "List feeds",
-      description: "Connected non-calendar feeds (videos, anime episodes, music, mail alerts) with when each last synced.",
+      description: "Connected non-calendar feeds (videos, anime episodes, music, mail alerts, monitoring alerts) with when each last synced.",
       annotations: readOnly,
     },
     async () => {
@@ -134,7 +135,7 @@ function registerFeedTools(server: McpServer, feeds: FeedService, domains: FeedD
       title: "Get feed items",
       description:
         "Items from feeds, newest first; or, with starts_from/starts_to, upcoming items by start time (e.g. anime episodes airing this week). " +
-        'Kinds include "video", "episode", "track", "now_playing". Use list_feeds for feed ids.',
+        'Kinds include "video", "episode", "track", "now_playing", "alert". Use list_feeds for feed ids.',
       inputSchema: {
         feed_ids: z.array(z.string()).optional().describe("Feed ids to read; all readable feeds if omitted"),
         kinds: z.array(z.string()).optional(),

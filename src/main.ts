@@ -72,6 +72,7 @@ const app = createApp({
   calendar,
   feeds,
   plugins: built.mounts,
+  webhooks: built.webhooks,
   widgets,
   audit,
   clock,

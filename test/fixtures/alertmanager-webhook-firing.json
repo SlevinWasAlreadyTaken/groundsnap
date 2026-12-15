@@ -1,0 +1,3 @@
+{"version":"4","groupKey":"{}:{alertname=\"HighLatency\"}","truncatedAlerts":0,"status":"firing","receiver":"groundsnap","groupLabels":{"alertname":"HighLatency"},"commonLabels":{"alertname":"HighLatency","severity":"warning"},"commonAnnotations":{},"externalURL":"http://alertmanager:9093","alerts":[
+  {"status":"firing","labels":{"alertname":"HighLatency","severity":"warning","service":"search"},"annotations":{"summary":"Search p99 above 2s"},"startsAt":"2026-12-15T07:55:00Z","endsAt":"0001-01-01T00:00:00Z","generatorURL":"http://prometheus:9090/graph","fingerprint":"d4"}
+]}

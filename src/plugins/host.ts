@@ -5,18 +5,27 @@
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import express, { type RequestHandler, type Router } from "express";
-import type { FeedDescriptor, FeedService, FeedSource } from "../core/feeds.js";
+import { safeEqual, sha256 } from "../auth/secrets.js";
+import type { FeedChanges, FeedDescriptor, FeedService, FeedSource } from "../core/feeds.js";
 import type { Clock } from "../core/ports.js";
 import type { WidgetProvider } from "../core/widgets.js";
+import alertmanager from "./alertmanager/index.js";
 import anilist from "./anilist/index.js";
 import spotify from "./spotify/index.js";
-import { PLUGIN_API_VERSION, type FeedInstance, type GroundSnapPlugin, type PluginContext, type PluginStore } from "./types.js";
+import {
+  PLUGIN_API_VERSION,
+  type FeedInstance,
+  type GroundSnapPlugin,
+  type PluginContext,
+  type PluginStore,
+  type WebhookRequest,
+} from "./types.js";
 import youtube from "./youtube/index.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyPlugin = GroundSnapPlugin<any>;
 
-export const BUILTIN_PLUGINS: AnyPlugin[] = [youtube, anilist, spotify];
+export const BUILTIN_PLUGINS: AnyPlugin[] = [youtube, anilist, spotify, alertmanager];
 
 export interface FeedInstanceConfig {
   id: string;
@@ -25,6 +34,8 @@ export interface FeedInstanceConfig {
   color?: string;
   refreshMinutes?: number;
   options: Record<string, unknown>;
+  /** Shared secret for the feed's webhook (Bearer token, or the key for a plugin's signature check). */
+  webhookSecret?: string;
 }
 
 function checkPlugin(value: unknown, from: string): AnyPlugin {
@@ -62,6 +73,13 @@ export interface PluginMount {
   router(requireOwner: RequestHandler): Router;
 }
 
+/** What the HTTP layer needs to receive pushes for one feed at POST /hooks/<feed id>. */
+export interface WebhookMount {
+  feedId: string;
+  authenticate(req: WebhookRequest): boolean;
+  receive(req: WebhookRequest): Promise<FeedChanges>;
+}
+
 export interface PluginHostDeps {
   clock: Clock;
   fetch: typeof fetch;
@@ -73,6 +91,7 @@ export interface PluginHostDeps {
 export interface BuiltFeeds {
   sources: FeedSource[];
   mounts: PluginMount[];
+  webhooks: WebhookMount[];
   /** Widgets need the FeedService, which needs the sources: call this once it exists. */
   widgets(feeds: FeedService): WidgetProvider[];
 }
@@ -80,7 +99,7 @@ export interface BuiltFeeds {
 export function buildFeeds(configs: FeedInstanceConfig[], plugins: AnyPlugin[], deps: PluginHostDeps): BuiltFeeds {
   const byId = new Map(plugins.map((p) => [p.id, p]));
   const seen = new Set<string>();
-  const built: { plugin: AnyPlugin; instance: FeedInstance<unknown>; ctx: PluginContext; source: FeedSource }[] = [];
+  const built: { plugin: AnyPlugin; instance: FeedInstance<unknown>; ctx: PluginContext; source: FeedSource; secret?: string }[] = [];
 
   for (const cfg of configs) {
     if (seen.has(cfg.id)) throw new Error(`Two feeds use the id "${cfg.id}"`);
@@ -107,7 +126,16 @@ export function buildFeeds(configs: FeedInstanceConfig[], plugins: AnyPlugin[], 
       publicUrl: deps.publicUrl,
       log: deps.log ?? ((m) => console.log(`[${plugin.id}] ${m}`)),
     };
-    built.push({ plugin, instance, ctx, source: plugin.createSource(instance, ctx) });
+    if (cfg.webhookSecret !== undefined && !plugin.webhook) throw new Error(`Feed "${cfg.id}": plugin "${plugin.id}" takes no webhook`);
+    if (cfg.webhookSecret !== undefined && cfg.webhookSecret.length < 24) {
+      throw new Error(`Feed "${cfg.id}": webhookSecret must be at least 24 characters`);
+    }
+    if (plugin.webhook && cfg.webhookSecret === undefined) ctx.log(`feed ${cfg.id}: no webhookSecret, so its webhook is off`);
+    const source = plugin.createSource(instance, ctx);
+    if (!source.fetchItems && cfg.webhookSecret === undefined) {
+      throw new Error(`Feed "${cfg.id}" can only receive pushes: set webhookSecret, or the options that let it pull`);
+    }
+    built.push({ plugin, instance, ctx, source, ...(cfg.webhookSecret !== undefined ? { secret: cfg.webhookSecret } : {}) });
   }
 
   const mounts: PluginMount[] = built
@@ -128,9 +156,28 @@ export function buildFeeds(configs: FeedInstanceConfig[], plugins: AnyPlugin[], 
       };
     });
 
+  const webhooks: WebhookMount[] = built
+    .filter((b) => b.plugin.webhook && b.secret !== undefined)
+    .map(({ plugin, instance, ctx, secret }) => {
+      const hook = plugin.webhook!;
+      const key = secret!;
+      return {
+        feedId: instance.id,
+        authenticate(req) {
+          if (hook.verify) return hook.verify(req, key, instance);
+          const header = req.headers.authorization ?? "";
+          const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+          // Compare hashes so the check takes the same time whatever the token length.
+          return token.length > 0 && safeEqual(sha256(token), sha256(key));
+        },
+        receive: async (req) => hook.receive(req, instance, ctx),
+      };
+    });
+
   return {
     sources: built.map((b) => b.source),
     mounts,
+    webhooks,
     widgets(feeds) {
       const out: WidgetProvider[] = [];
       for (const plugin of plugins) {

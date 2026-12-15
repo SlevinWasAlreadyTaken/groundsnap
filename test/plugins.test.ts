@@ -143,9 +143,9 @@ describe("plugin host", () => {
   it("loads a community plugin module and checks its API version", async () => {
     const good = new URL("./fixtures/plugin-hello.mjs", import.meta.url).pathname;
     const all = await loadPlugins([good]);
-    expect(all.map((p) => p.id)).toEqual(["youtube", "anilist", "spotify", "hello"]);
+    expect(all.map((p) => p.id)).toEqual(["youtube", "anilist", "spotify", "alertmanager", "hello"]);
     const built = buildFeeds([{ id: "hi", label: "Hi", plugin: "hello", options: { name: "Ada" } }], all, deps());
-    expect(await built.sources[0]!.fetchItems()).toEqual([{ id: "hello", kind: "note", title: "Hello, Ada" }]);
+    expect(await built.sources[0]!.fetchItems!()).toEqual([{ id: "hello", kind: "note", title: "Hello, Ada" }]);
 
     const bad = new URL("./fixtures/plugin-old-api.mjs", import.meta.url).pathname;
     await expect(loadPlugins([bad])).rejects.toThrow(/plugin API 0/);

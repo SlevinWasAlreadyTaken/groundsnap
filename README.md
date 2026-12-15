@@ -28,7 +28,7 @@ To be clear about privacy: once an AI reads data, it goes to that AI's provider,
 MVP in progress, single user:
 
 - **Calendars:** Proton and Gmail merged read-only.
-- **Feeds from plugins:** YouTube (latest videos), AniList (next anime episodes), Spotify (now playing). Write your own: [docs/plugins.md](docs/plugins.md).
+- **Feeds from plugins, by pull or by webhook:** Prometheus Alertmanager (alerts firing now), YouTube, AniList, Spotify. Write your own: [docs/plugins.md](docs/plugins.md).
 - **Clients:** Claude and other AI agents over MCP with OAuth 2.1; widgets and screens over a widget API with device tokens.
 
 ## Run it
