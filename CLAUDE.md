@@ -1,43 +1,49 @@
-# Project memory for Claude
+# GroundSnap
 
-GroundSnap (a self-hosted gateway that connects AI agents, dashboards and widgets to tools no official connector covers; business-first, individuals second): a server the owner runs, which merges their own data (calendars first) and exposes it to AI agents (MCP) and widgets through scoped, revocable, audited access. Spec: `docs/spec.md`. Decisions: `docs/decisions/`. Architecture: `docs/architecture.md`.
+A self-hosted gateway the owner runs. It connects AI agents (MCP), dashboards and widgets to tools that no official connector covers, with scoped, revocable, audited access. The positioning is business-first (decision 0006); individuals self-hosting it are a secondary audience. Calendars are the first real use case: when choosing what to build or test next, favour what makes the calendar path work end to end.
 
-## Current state (MVP, phase 1 "calendar hub")
-
-Done:
-- Hexagonal core in `src/core` (merge/dedupe, sync, "now/next", widget descriptor v0 `agenda-today`).
-- iCal source adapter (Proton share link, Google secret iCal address), SQLite storage + audit log (`node:sqlite`).
-- MCP tools over Streamable HTTP at `POST /mcp`: `list_events`, `next_event`, `get_widget_data`, all `readOnlyHint: true`.
-- Widget REST API: `GET /widgets`, `/widgets/{id}`, `/widgets/{id}/data`. Audit log on the admin page.
-- Dockerfile + docker-compose. Tests: `npm test`.
-- OAuth 2.1 authorization server (`src/auth`, decision 0004): discovery, dynamic registration, PKCE, owner consent page, rotating refresh tokens, RFC 8707 audience, scopes per data domain. Device tokens for widgets. Admin page `/admin` (clients, device tokens, revoke, audit). Verified with the MCP SDK's own OAuth client: `scripts/oauth-smoke.ts`.
-- Feeds + plugin system (decision 0005, `docs/plugins.md`): generic `FeedItem` domain in `src/core/feeds.ts`, plugin contract in `src/plugins/types.ts`, host in `src/plugins/host.ts`. Built-ins: Alertmanager (push + pull, `ops` domain), YouTube (RSS), AniList (GraphQL), Spotify (OAuth app, Connect on admin page). MCP tools `list_feeds`, `get_feed_items` (media:read / mail:read / ops:read). Config `feeds` + `plugins` in `config/sources.json`.
-- Webhooks (decision 0007): `POST /hooks/<feed id>`, Bearer `webhookSecret` per feed. Core takes snapshots (pull) and `FeedChanges` (push, `FeedService.ingest`); plugins only translate payloads (`webhook.receive`). A push never moves the pull schedule: the pull resyncs.
-- Calendar plugins (decision 0008): `domain: "calendar"`, configured under `sources`. Google Calendar plugin (Calendar API pull + watch-channel push; notify-only pushes return `RESYNC` and GroundSnap pulls that source now). Shared OAuth Connect helper `src/plugins/oauth-connect.ts`.
-- User setup guides: `docs/setup/` (one page per connector, steps and links, no screenshots).
-
-Next, in order (agreed with the user 2026-12-14; observability plugin + webhooks, then Google Calendar API, done first on 2026-12-15). The first real use case is the calendar: keep it in mind.
-1. Gmail via Pub/Sub push, as the example of a signed (OIDC JWT) webhook.
-2. Mail source via Proton Mail Bridge (IMAP), with optional Claude extraction of Leboncoin / Jinka / Trainline alert emails.
-3. "Morning" widget combining calendar, media and mail, with an optional Claude summary line.
-4. Teams (positioning is business-first, decision 0006): sign-in with company accounts (OIDC: Google Workspace, Microsoft Entra), per-person data access, write actions with human approval, Postgres.
-5. Later: web dashboard, Claude iPhone widget (needs the server reachable over https, e.g. a tunnel).
-
-## Conventions
-
-- Language: English for code, docs and commits.
-- `src/core` never imports from `src/adapters` or `src/interfaces`. Wiring only in `src/main.ts`.
-- New integration = new adapter implementing a port, plus a test with a fixture.
-- Secrets (feed URLs, tokens) only in `.env` / `config/sources.json`, both gitignored. Never log them.
-- Record significant choices as a new file in `docs/decisions/`.
+The owner is French-speaking and writes in French; reply in English, and keep code, docs and commits in English.
 
 ## Commands
 
-- `npm test` — unit + MCP tests (in-memory, no network)
+- `npm test`: all tests, offline and in memory. One file: `npx vitest run test/google-calendar.test.ts`.
 - `npm run typecheck`
-- `npm run dev` — needs `.env` (see `.env.example`) and `config/sources.json` (see `config/sources.example.json`)
+- `npm run dev`: needs `.env` (from `.env.example`) and `config/sources.json` (from `config/sources.example.json`).
+- `OWNER_PASSWORD=... npx tsx scripts/oauth-smoke.ts http://localhost:8080`: the OAuth flow against a running server, with the MCP SDK's own client.
 
-## Environment notes
+Run typecheck and the tests before every commit.
 
-- Remote: private GitHub repo `SlevinWasAlreadyTaken/groundsnap`, branch `main`. Push there.
-- The old repos `self-hosted-privacy-platform` and `contextgate` hold earlier copies of the same history and are no longer used (the user may archive or delete them).
+## Where to start reading
+
+- Product and scope: `docs/spec.md`. Choices and their reasons: `docs/decisions/` (one file per decision; add one for each significant choice).
+- Plugin contract and how push and pull work: `docs/plugins.md`, `src/plugins/types.ts`. Reference plugins: `google-calendar` (calendar plugin, OAuth Connect, notify-only push), `alertmanager` (feed with push carrying data), `spotify` (OAuth Connect).
+- User setup guides, one per connector, steps with links and a checkable state: `docs/setup/`. The end-to-end test of the calendar path: `docs/setup/first-test.md`. When a connector changes, update its guide in the same commit.
+
+## Rules, and why
+
+- `src/core` imports nothing from `src/adapters`, `src/interfaces` or `src/plugins`; wiring lives in `src/main.ts`. This keeps every integration replaceable and the core testable without a network.
+- A new integration is a plugin or an adapter, plus a test with a recorded fixture and a fake `fetch`. Tests must run offline because CI and cloud sessions have no access to most third-party APIs.
+- Secrets (calendar links, tokens, client secrets, webhook secrets) live only in `.env` and `config/sources.json`, both gitignored, and are never logged or echoed in errors. A calendar share link is as sensitive as a password.
+- Webhook errors never echo the payload, and config errors name the bad field, never its value: both reach logs and HTTP answers.
+- Anything that sends the owner's data to the Claude API is opt-in and off by default. The product promise is that data leaves the server only when the owner asks.
+- Plugins run with the server's rights. Built-ins are reviewed code; the docs tell owners to install only plugins they trust.
+- Commit messages and repository files contain no model identifiers.
+
+## Gotchas
+
+- With an https `PUBLIC_URL`, the admin page works only when opened at that address: the session cookie is https-only and owner forms are checked against that origin.
+- A push never moves a source's `lastAttemptAt`, so the scheduled pull still runs as the resync. Keep it that way when touching `FeedService` or SQLite storage.
+- Google Calendar push needs an https `PUBLIC_URL`; Google's notifications carry no data, so the plugin answers `RESYNC` and the source is pulled again.
+- Cloud sessions reach googleapis.com and raw.githubusercontent.com, but not youtube.com, anilist.co or spotify.com. Check API shapes against Google's discovery documents and the projects' docs on GitHub; mark anything unverified as such.
+
+## Roadmap (agreed with the owner)
+
+1. Gmail through Google Pub/Sub push: the example of a signed webhook (verify the OIDC JWT, audience and service account).
+2. Mail through Proton Mail Bridge (IMAP), with optional, opt-in Claude extraction of alert emails (Leboncoin, Jinka, Trainline).
+3. A "morning" widget combining calendar, media and mail.
+4. Teams: company sign-in (OIDC with Google Workspace and Microsoft Entra), per-person access, write actions with human approval, Postgres.
+5. Later: web dashboard, Claude iPhone widget.
+
+## Repository
+
+Private repo `SlevinWasAlreadyTaken/groundsnap`; work happens on feature branches, merged into `main` when the owner says so. The older repos `contextgate` and `self-hosted-privacy-platform` hold earlier copies of the history; the owner decides whether to delete them.

@@ -12,7 +12,9 @@ Widgets can't open a sign-in page, so they use a **device token**: a long random
    curl -H "Authorization: Bearer gs_dt_..." https://home.example.net/widgets/agenda-today/data
    ```
 
-Widgets available, depending on what you configured: `agenda-today` (calendars), `alerts-now` (Alertmanager), `youtube-latest`, `anime-week`, `spotify-now`. Each answer says when to refresh (`next_refresh_at`) and how fresh each source is.
+**Done when** the second command returns `next_event` and today's `events`, each with the calendars it came from in `sources`.
+
+Widgets available, depending on what you configured: `agenda-today` (calendars), `alerts-now` (Alertmanager), `youtube-latest`, `anime-week`, `spotify-now`. Each answer says when to refresh (`next_refresh_at`); feed widgets also give each feed's last sync.
 
 Any app that can make an HTTP request with a header can show them: an iPhone widget, a Shortcuts or Scriptable script, an e-ink display, a dashboard.
 

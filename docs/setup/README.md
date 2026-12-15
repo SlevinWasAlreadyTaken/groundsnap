@@ -1,6 +1,8 @@
 # Setting up GroundSnap
 
-Step-by-step guides, one per connector. Each says where to click, what to copy, and where it goes.
+Step-by-step guides, one per connector. Each says where to click, what to copy, where it goes, and ends with **Done when**: a state on the admin page or an answer you can check.
+
+**Start here:** [first-test.md](first-test.md), your Google and Proton calendars on your own computer, for free, from start to finish.
 
 > Links point to the pages as they were in December 2026. Google, Proton and others move their settings around; if a link lands somewhere else, the step names (in **bold**) are what to look for.
 
@@ -34,7 +36,12 @@ Without a tunnel everything still works on your own network; only push updates a
 | Prometheus Alertmanager | Alerts firing now, by push or pull | 10 min | [alertmanager.md](alertmanager.md) |
 | YouTube, AniList, Spotify | Videos, anime episodes, music | 2–10 min | [media.md](media.md) |
 
-**First test: your calendars.** Set up [Google Calendar](google-calendar.md) and [Proton Calendar](proton-calendar.md), then check the admin page: each source shows its last sync. A meeting that is in both calendars appears once.
+## Writing or updating a guide
+
+- One page per connector. Steps in the order a person does them, with a direct link to each page they visit, and the button or field name in **bold** so the step survives a moved link.
+- Every guide ends with a **Done when** state that GroundSnap itself shows (admin page row, `curl` answer, audit line), and the messages a failure produces.
+- Show config as the exact JSON and `.env` lines, with secrets as `env:` references.
+- Mark what was not checked against the live service. Update the guide in the same commit as the connector.
 
 ## 4. Clients: who reads the data
 

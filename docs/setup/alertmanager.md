@@ -30,7 +30,9 @@ Alerts firing now, for widgets, screens and AI agents (scope `ops:read`). Use pu
                credentials_file: /etc/alertmanager/groundsnap-secret
    ```
 
-4. Reload Alertmanager (`curl -X POST http://alertmanager:9093/-/reload`). The next alert shows on `/admin` (the audit log has a `webhook` line) and in `/widgets/alerts-now/data`.
+4. Reload Alertmanager (`curl -X POST http://alertmanager:9093/-/reload`).
+
+**Done when** the next alert appears in `/widgets/alerts-now/data` and **Recent calls** has a `webhook` line. A `webhook_rejected` line means the secret differs between the two sides.
 
 The webhook address is shown on `/admin` next to the feed. Alertmanager must be able to reach it: same network, or through your tunnel.
 
@@ -40,5 +42,7 @@ Add `"url": "http://alertmanager:9093"` to `options`. GroundSnap reads `GET /api
 
 - `token`: a Bearer token, if Alertmanager sits behind an authenticating proxy.
 - `includeSuppressed: true`: also show silenced and inhibited alerts.
+
+**Done when** the `prod` row on `/admin` shows a last sync time and *ok*.
 
 Reference: Alertmanager's webhook receiver, <https://prometheus.io/docs/alerting/latest/configuration/#webhook_config>

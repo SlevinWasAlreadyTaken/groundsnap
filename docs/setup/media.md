@@ -12,7 +12,7 @@ Personal media feeds, read with the `media:read` scope. Under `feeds` in `config
      "options": { "channels": ["UCxxxxxxxxxxxxxxxxxxxxxx"], "perChannel": 5 } }
    ```
 
-Widget: `youtube-latest` (last 14 days).
+**Done when** the row on `/admin` shows *ok* and `/widgets/youtube-latest/data` lists videos from the last 14 days.
 
 ## AniList (no token): next anime episodes
 
@@ -26,7 +26,7 @@ Crunchyroll has no API; AniList tracks what you watch and knows air times.
    { "id": "anime", "label": "Anime", "plugin": "anilist", "options": { "user": "your-anilist-name" } }
    ```
 
-Widget: `anime-week` (next 7 days, with how many aired episodes you haven't watched).
+**Done when** `/widgets/anime-week/data` lists the next 7 days of episodes, with how many aired episodes you haven't watched.
 
 ## Spotify: now playing
 
@@ -43,4 +43,6 @@ Widget: `anime-week` (next 7 days, with how many aired episodes you haven't watc
 
 4. Restart, then `/admin` → **Connect** next to Spotify.
 
-A new Spotify app is in development mode, which limits who can use it; check the current rules in the dashboard. For your own account it is enough. Widget: `spotify-now`.
+A new Spotify app is in development mode, which limits who can use it; check the current rules in the dashboard. For your own account it is enough.
+
+**Done when** the Spotify row shows *connected*, and `/widgets/spotify-now/data` has a `highlight` while music plays.

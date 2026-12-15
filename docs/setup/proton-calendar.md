@@ -15,7 +15,9 @@ Proton Calendar is end-to-end encrypted and has no API. It can publish a calenda
    { "id": "proton", "label": "Proton", "kind": "ics", "url": "env:PROTON_ICS_URL", "color": "#6d4aff" }
    ```
 
-7. Restart GroundSnap. On `/admin`, the Proton row shows a last sync time and *ok*.
+7. Restart GroundSnap.
+
+**Done when** the Proton row on `/admin` shows a last sync time and *ok*. An HTTP error there means the link was deleted or copied incompletely.
 
 Freshness: GroundSnap reads the link at every sync (15 minutes by default, `SYNC_INTERVAL_MINUTES`). Proton has no push.
 

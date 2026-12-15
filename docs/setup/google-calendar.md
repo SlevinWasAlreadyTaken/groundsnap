@@ -78,7 +78,7 @@ Restart GroundSnap.
 
 ### 7. Check
 
-Back on `/admin` (click the link on that page), the Google row shows:
+**Done when**, back on `/admin` (click the link on that page), the Google row shows:
 
 - **Last sync**: a time, and *ok*. Click **Sync all now** if you don't want to wait.
 - One of:
@@ -106,5 +106,7 @@ Reference: Google's guide to push notifications, <https://developers.google.com/
    ```json
    { "id": "gmail-perso", "label": "Gmail (personal)", "kind": "ics", "url": "env:GMAIL_1_ICS_URL", "color": "#1a73e8" }
    ```
+
+**Done when** the row on `/admin` shows a last sync time and *ok*.
 
 If the **Secret address** is missing on a work account, your Workspace admin has turned it off; use the Calendar API instead.
