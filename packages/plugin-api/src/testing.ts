@@ -307,7 +307,10 @@ export function pluginContract<O>(plugin: GroundSnapPlugin<O>, spec: ContractSpe
         const router = new Proxy({} as Parameters<NonNullable<typeof plugin.setup>["routes"]>[0], {
           get: (_t, method: string) => (path: string) => routes.push(`${method.toUpperCase()} ${path}`),
         });
-        plugin.setup!.routes(router, instance, ctx, (_req, _res, next) => next());
+        plugin.setup!.routes(router, instance, ctx, (_req, _res, next) => next(), (...scopes) => {
+          expect(scopes.length, "requireScope is called with at least one scope").toBeGreaterThan(0);
+          return (_req, _res, next) => next();
+        });
         for (const r of routes) expect(r).toMatch(/^(GET|POST|PUT|DELETE|USE) \//);
       });
     }

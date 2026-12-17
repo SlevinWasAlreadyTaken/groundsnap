@@ -53,15 +53,22 @@ export interface WidgetContext {
   instances: FeedDescriptor[];
 }
 
+/** Express middleware that admits only authorized clients holding at least one of the scopes. */
+export type RequireScope = (...scopes: string[]) => RequestHandler;
+
 /** Optional account connection (OAuth with the outside service), shown on the admin page. */
 export interface PluginSetup<Options> {
   /** Whether the instance is ready to sync, for the admin page. */
   status(instance: FeedInstance<Options>, ctx: PluginContext): Promise<{ connected: boolean; detail?: string }>;
   /**
-   * Routes mounted under /plugins/<instance id>/. `requireOwner` protects owner-only routes.
-   * A route named "connect" is linked from the admin page.
+   * Routes mounted under /plugins/<instance id>/. `requireOwner` protects owner-only routes (the
+   * admin session). `requireScope(...scopes)` protects data routes: it lets through a client that the
+   * owner authorized (OAuth token, device token, or allowed Tailscale device) with at least one of the
+   * scopes, and records the call in the audit log. A route named "connect" is linked from the admin page.
+   * `requireScope` is passed by servers from December 2026 on; a plugin that needs it must not mount
+   * its data routes without it.
    */
-  routes(router: Router, instance: FeedInstance<Options>, ctx: PluginContext, requireOwner: RequestHandler): void;
+  routes(router: Router, instance: FeedInstance<Options>, ctx: PluginContext, requireOwner: RequestHandler, requireScope?: RequireScope): void;
 }
 
 /**

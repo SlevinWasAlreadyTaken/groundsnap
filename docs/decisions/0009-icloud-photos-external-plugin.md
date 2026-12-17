@@ -1,6 +1,6 @@
 # 0009 — iCloud Photos as an external plugin, fed by icloudpd
 
-Status: accepted (2026-12-18)
+Status: accepted (2026-12-18). Point 4 replaced by [0011](0011-tailnet-identity.md): photos are served only to authorized callers.
 
 ## Context
 

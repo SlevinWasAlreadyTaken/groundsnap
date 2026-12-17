@@ -16,22 +16,22 @@
  * date in icloudpd's TZ. A sync reads only the folders for today's month and day, one per earlier year,
  * so it stays cheap however large the library is.
  *
- * Images are served by GET /plugins/<feed id>/photo with a signed link that expires, because widgets
- * load images by plain URL and cannot send a token. Only photo files under the folder can be served.
+ * Images are served by GET /plugins/<feed id>/photo/YYYY/MM/DD/<file>, behind the server's
+ * authorization: the caller needs media:read or widgets:read, as an OAuth or device token, or as a
+ * Tailscale device the owner allowed. Every request is audited. Only photo files under the folder
+ * can be served. There is no public link.
  *
  * Options:
  *   directory: the folder icloudpd writes to, as GroundSnap sees it (default "/photos").
  *   perYear:   photos kept per earlier year (default 6).
  *   max:       photos kept in all (default 30).
- *   linkHours: how long an image link stays valid (default 48; each hourly sync makes new ones).
  */
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readdir, realpath, stat } from "node:fs/promises";
 import { extname, join, relative, sep } from "node:path";
 import { z } from "zod";
 import type { FeedItem } from "@groundsnap/core";
 import type { WidgetProvider, WidgetSnapshot } from "@groundsnap/core";
-import type { GroundSnapPlugin, PluginContext } from "@groundsnap/plugin-api";
+import type { GroundSnapPlugin } from "@groundsnap/plugin-api";
 
 const PLUGIN_ID = "icloud-photos";
 /** Feed domain, which decides the scope that reads it: photos are personal media, read with media:read. */
@@ -41,7 +41,6 @@ const options = z.object({
   directory: z.string().min(1).default("/photos"),
   perYear: z.number().int().min(1).max(50).default(6),
   max: z.number().int().min(1).max(200).default(30),
-  linkHours: z.number().int().min(1).max(24 * 30).default(48),
 });
 type Options = z.infer<typeof options>;
 
@@ -127,35 +126,14 @@ export async function findOnThisDay(root: string, day: Date, opts: { perYear: nu
   return out;
 }
 
-// ---- Signed image links ------------------------------------------------------------------
+// ---- Image links --------------------------------------------------------------------------
 
-const KEY = "link-signing-key";
+/** Scopes that may read photos: the feed's own domain, or widget snapshots that show them. */
+export const PHOTO_SCOPES = ["media:read", "widgets:read"] as const;
 
-/** A random key per feed, made on first use and kept in the plugin store. */
-async function signingKey(ctx: PluginContext): Promise<string> {
-  let key = await ctx.store.get(KEY);
-  if (!key) {
-    key = randomBytes(32).toString("base64url");
-    await ctx.store.set(KEY, key);
-  }
-  return key;
-}
-
-export const signPhoto = (key: string, path: string, exp: number) =>
-  createHmac("sha256", key).update(`${path}\n${exp}`).digest("base64url");
-
-export function photoLink(publicUrl: URL, feedId: string, key: string, path: string, exp: number): string {
-  const url = new URL(`/plugins/${encodeURIComponent(feedId)}/photo`, publicUrl);
-  url.searchParams.set("p", path);
-  url.searchParams.set("exp", String(exp));
-  url.searchParams.set("sig", signPhoto(key, path, exp));
-  return url.href;
-}
-
-function sameSignature(a: string, b: string): boolean {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
+export function photoLink(publicUrl: URL, feedId: string, path: string): string {
+  const encoded = path.split("/").map(encodeURIComponent).join("/");
+  return new URL(`/plugins/${encodeURIComponent(feedId)}/photo/${encoded}`, publicUrl).href;
 }
 
 /** Resolves a requested path to a photo file under root, or undefined: no "..", no links out. */
@@ -195,10 +173,8 @@ const plugin: GroundSnapPlugin<Options> = {
       },
       async fetchItems(): Promise<FeedItem[]> {
         const now = ctx.clock.now();
-        const { directory, perYear, max, linkHours } = instance.options;
+        const { directory, perYear, max } = instance.options;
         const photos = await findOnThisDay(directory, now, { perYear, max });
-        const key = await signingKey(ctx);
-        const exp = Math.floor(now.getTime() / 1000) + linkHours * 3600;
         return photos.map((p) => {
           const ago = now.getFullYear() - p.year;
           return {
@@ -206,7 +182,7 @@ const plugin: GroundSnapPlugin<Options> = {
             kind: "photo",
             title: yearsAgo(ago),
             subtitle: p.takenAt.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }),
-            imageUrl: photoLink(ctx.publicUrl, instance.id, key, p.path, exp),
+            imageUrl: photoLink(ctx.publicUrl, instance.id, p.path),
             publishedAt: p.takenAt,
             sensitive: true,
             data: { year: p.year, years_ago: ago, file: p.path.split("/").pop() },
@@ -229,7 +205,7 @@ const plugin: GroundSnapPlugin<Options> = {
       }
     },
 
-    routes(router, instance, ctx, requireOwner) {
+    routes(router, instance, ctx, requireOwner, requireScope) {
       // The admin page links "connect": there is nothing to connect here, so say where sign-in happens.
       router.get("/connect", requireOwner, (_req, res) => {
         res
@@ -241,27 +217,23 @@ const plugin: GroundSnapPlugin<Options> = {
           );
       });
 
-      // Public on purpose: the link is the permission (one file, signed, expiring).
-      router.get("/photo", async (req, res, next) => {
+      // Fail closed: a server too old to pass requireScope gets no photo route at all.
+      if (!requireScope) {
+        ctx.log(`${instance.id}: this server cannot protect plugin routes; photos are not served`);
+        return;
+      }
+      router.get("/photo/:year/:month/:day/:file", requireScope(...PHOTO_SCOPES), async (req, res, next) => {
         try {
-          const path = typeof req.query.p === "string" ? req.query.p : "";
-          const exp = Number(typeof req.query.exp === "string" ? req.query.exp : Number.NaN);
-          const sig = typeof req.query.sig === "string" ? req.query.sig : "";
-          const nowS = Math.floor(ctx.clock.now().getTime() / 1000);
-          const key = await signingKey(ctx);
-          if (!path || !Number.isInteger(exp) || exp < nowS || !sameSignature(sig, signPhoto(key, path, exp))) {
-            res.status(403).json({ error: "This photo link is invalid or has expired" });
-            return;
-          }
-          const file = await safePhotoFile(instance.options.directory, path);
-          if (!file) {
+          const { year, month, day, file } = req.params as Record<string, string>;
+          const found = await safePhotoFile(instance.options.directory, `${year}/${month}/${day}/${file}`);
+          if (!found) {
             res.status(404).json({ error: "Photo not found" });
             return;
           }
-          res.setHeader("Content-Type", TYPES[extname(file).toLowerCase()]!);
+          res.setHeader("Content-Type", TYPES[extname(found).toLowerCase()]!);
           res.setHeader("Cache-Control", "private, max-age=3600");
           res.setHeader("X-Content-Type-Options", "nosniff");
-          res.sendFile(file, (err) => {
+          res.sendFile(found, (err) => {
             if (err && !res.headersSent) next(err);
           });
         } catch (err) {

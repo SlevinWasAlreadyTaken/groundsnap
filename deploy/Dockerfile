@@ -17,6 +17,6 @@ COPY --from=build /app/packages ./packages
 COPY --from=build /app/plugins ./plugins
 USER node
 VOLUME ["/data"]
-EXPOSE 8080
+EXPOSE 8080 8090
 HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 CMD ["node", "packages/server/dist/main.js"]

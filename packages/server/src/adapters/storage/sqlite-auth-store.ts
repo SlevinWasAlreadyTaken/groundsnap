@@ -39,6 +39,10 @@ export function migrateAuthTables(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS oauth_tokens_family ON oauth_tokens (family_id);
     CREATE INDEX IF NOT EXISTS oauth_tokens_client ON oauth_tokens (client_id);
   `);
+  // Added with tailnet grants: the Tailscale login a grant is for.
+  const columns = db.prepare("PRAGMA table_info(oauth_tokens)").all() as { name: string }[];
+  if (!columns.some((c) => c.name === "subject")) db.exec("ALTER TABLE oauth_tokens ADD COLUMN subject TEXT");
+  db.exec("CREATE INDEX IF NOT EXISTS oauth_tokens_subject ON oauth_tokens (kind, subject)");
 }
 
 interface TokenRow {
@@ -53,6 +57,7 @@ interface TokenRow {
   revoked_ms: number | null;
   label: string | null;
   last_used_ms: number | null;
+  subject: string | null;
 }
 
 const date = (ms: number | null) => (ms === null ? null : new Date(ms));
@@ -70,6 +75,7 @@ const toToken = (r: TokenRow): TokenRecord => ({
   revokedAt: date(r.revoked_ms),
   label: r.label,
   lastUsedAt: date(r.last_used_ms),
+  subject: r.subject ?? null,
 });
 
 export class SqliteAuthStore implements AuthStore {
@@ -140,8 +146,8 @@ export class SqliteAuthStore implements AuthStore {
   async saveToken(t: TokenRecord): Promise<void> {
     this.db
       .prepare(
-        `INSERT INTO oauth_tokens (hash, kind, client_id, scopes, resource, family_id, created_ms, expires_ms, revoked_ms, label, last_used_ms)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO oauth_tokens (hash, kind, client_id, scopes, resource, family_id, created_ms, expires_ms, revoked_ms, label, last_used_ms, subject)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         t.hash,
@@ -155,6 +161,7 @@ export class SqliteAuthStore implements AuthStore {
         t.revokedAt?.getTime() ?? null,
         t.label,
         t.lastUsedAt?.getTime() ?? null,
+        t.subject ?? null,
       );
   }
 
@@ -180,7 +187,16 @@ export class SqliteAuthStore implements AuthStore {
   }
 
   async listDeviceTokens(): Promise<TokenRecord[]> {
-    const rows = this.db.prepare("SELECT * FROM oauth_tokens WHERE kind = 'device' ORDER BY created_ms DESC").all() as unknown as TokenRow[];
+    const rows = this.db
+      .prepare("SELECT * FROM oauth_tokens WHERE kind IN ('device', 'tailnet') ORDER BY created_ms DESC")
+      .all() as unknown as TokenRow[];
     return rows.map(toToken);
+  }
+
+  async findTailnetGrant(subject: string): Promise<TokenRecord | undefined> {
+    const r = this.db
+      .prepare("SELECT * FROM oauth_tokens WHERE kind = 'tailnet' AND subject = ? AND revoked_ms IS NULL")
+      .get(subject) as TokenRow | undefined;
+    return r && toToken(r);
   }
 }

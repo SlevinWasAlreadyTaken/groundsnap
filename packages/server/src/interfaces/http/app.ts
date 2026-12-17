@@ -16,7 +16,7 @@ import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from "@modelconte
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { GroundSnapOAuthProvider } from "../../auth/provider.js";
 import type { Principal } from "../../auth/principal.js";
-import { ALL_SCOPES } from "../../auth/scopes.js";
+import { ALL_SCOPES, isScope, type Scope } from "../../auth/scopes.js";
 import type { OwnerPassword, SessionSigner } from "../../auth/secrets.js";
 import type { AuthStore } from "../../auth/store.js";
 import type { PluginMount, WebhookMount } from "../../plugins/host.js";
@@ -239,6 +239,28 @@ export function createApp(deps: AppDeps): express.Express {
       next(err);
     }
   });
+  app.post("/admin/tailnet-devices", form, sameOrigin, requireOwner, async (req, res, next) => {
+    try {
+      const label = String(req.body.label ?? "").trim();
+      const login = String(req.body.login ?? "");
+      const scopes = formList(req.body.scope);
+      let record;
+      try {
+        record = await deps.provider.createTailnetGrant(label, login, scopes);
+      } catch (err) {
+        return sendHtml(res, 400, adminPage(await adminView({ error: err instanceof Error ? err.message : "Invalid input" }), ALL_SCOPES));
+      }
+      await deps.audit.record({
+        at: deps.clock.now(),
+        clientId: "owner",
+        action: "tailnet_device_allowed",
+        detail: { label: record.label, login: record.subject, scopes: record.scopes },
+      });
+      res.redirect(303, "/admin");
+    } catch (err) {
+      next(err);
+    }
+  });
   app.post("/admin/devices/:id/revoke", form, sameOrigin, requireOwner, async (req, res, next) => {
     try {
       await deps.provider.revokeDevice(String(req.params.id));
@@ -257,9 +279,22 @@ export function createApp(deps: AppDeps): express.Express {
     }
   });
 
-  // ---- Plugin account connections -------------------------------------------------------
+  // ---- Plugin routes: account connections (owner) and data routes (authorized clients) ----
   for (const mount of deps.plugins ?? []) {
-    app.use(`/plugins/${encodeURIComponent(mount.instanceId)}`, limiter(30), mount.router(requireOwner));
+    const requireScope = (...scopes: string[]) => {
+      const unknown = scopes.filter((s) => !isScope(s));
+      // Fail closed: a plugin asking for a scope the server does not know gets no route at all.
+      if (scopes.length === 0 || unknown.length > 0) throw new Error(`Plugin ${mount.instanceId}: unknown scope(s) ${unknown.join(", ") || "(none)"}`);
+      const check = requireToken(deps.provider, resourceMetadataUrl, scopes as Scope[]);
+      return (req: Request, res: Response, next: NextFunction) =>
+        void check(req, res, () => {
+          const principal = res.locals.principal as Principal;
+          deps.audit
+            .record({ at: deps.clock.now(), clientId: principal.clientId, action: `plugin:${mount.instanceId}`, detail: { path: req.path } })
+            .then(() => next(), next);
+        });
+    };
+    app.use(`/plugins/${encodeURIComponent(mount.instanceId)}`, limiter(120), mount.router(requireOwner, requireScope));
   }
 
   // ---- Webhooks (push from outside tools) ------------------------------------------------

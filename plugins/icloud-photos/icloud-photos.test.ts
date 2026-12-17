@@ -92,7 +92,12 @@ describe("iCloud Photos plugin (external)", () => {
       const feeds = new FeedService([source], new MemoryFeedRepository(), ctx.clock);
       const router = express.Router();
       const deny: express.RequestHandler = (_req, res) => void res.status(401).end();
-      plugin.setup!.routes(router, instance, ctx, deny);
+      // Stands in for the server's guard: admits "Bearer ok" when asked for a photo scope.
+      const requireScope = (...scopes: string[]): express.RequestHandler => {
+        expect(scopes).toEqual(["media:read", "widgets:read"]);
+        return (req, res, next) => (req.headers.authorization === "Bearer ok" ? next() : void res.status(401).end());
+      };
+      plugin.setup!.routes(router, instance, ctx, deny, requireScope);
       const app = express();
       app.use("/plugins/photos", router);
       server.on("request", app);
@@ -109,21 +114,31 @@ describe("iCloud Photos plugin (external)", () => {
     });
     afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
-    it("serves a photo by its signed link, with no token", async () => {
-      const res = await fetch(imageUrl);
+    it("links each photo to the guarded route", () => {
+      expect(imageUrl).toBe(`${base}/plugins/photos/photo/2023/12/18/IMG_0201.JPG`);
+    });
+
+    it("serves a photo only through the guard", async () => {
+      expect((await fetch(imageUrl)).status).toBe(401);
+      const res = await fetch(imageUrl, { headers: { authorization: "Bearer ok" } });
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toBe("image/jpeg");
       expect(await res.text()).toBe("fake image 2023/12/18/IMG_0201.JPG");
     });
 
-    it("refuses a link whose path or expiry was changed", async () => {
-      const other = new URL(imageUrl);
-      other.searchParams.set("p", "2023/12/18/IMG_0202.JPG");
-      expect((await fetch(other)).status).toBe(403);
-      const later = new URL(imageUrl);
-      later.searchParams.set("exp", String(Number(later.searchParams.get("exp")) + 1));
-      expect((await fetch(later)).status).toBe(403);
-      expect((await fetch(`${base}/plugins/photos/photo?p=2023/12/18/IMG_0201.JPG`)).status).toBe(403);
+    it("answers 404 for a file outside the photo folder or not a photo", async () => {
+      const auth = { headers: { authorization: "Bearer ok" } };
+      expect((await fetch(`${base}/plugins/photos/photo/2019/12/18/IMG_0002.MOV`, auth)).status).toBe(404);
+      expect((await fetch(`${base}/plugins/photos/photo/2020/01/01/link.jpg`, auth)).status).toBe(404);
+      expect((await fetch(`${base}/plugins/photos/photo/2019/12/18/%2E%2E%2F%2E%2E%2Fsecret.jpg`, auth)).status).toBe(404);
+    });
+
+    it("mounts no photo route on a server that cannot guard it", () => {
+      const routes: string[] = [];
+      const router = { get: (path: string) => void routes.push(path) } as unknown as express.Router;
+      const instance = { id: "photos", label: "Photos", refreshMinutes: 60, options: plugin.options.parse({ directory: root }) };
+      plugin.setup!.routes(router, instance, testContext(), (_req, _res, next) => next());
+      expect(routes).toEqual(["/connect"]);
     });
 
     it("keeps the sign-in note for the owner", async () => {

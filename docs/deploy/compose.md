@@ -6,7 +6,7 @@ The reference deployment. `compose.yaml` at the repository root includes `deploy
 
 | Service | Image | Starts | Ports | Volumes |
 |---|---|---|---|---|
-| `hub` | built from `deploy/Dockerfile` (`groundsnap:local`) | always | `127.0.0.1:8080` | `./config` → `/config` (read-only), `hub-data` → `/data`, `icloud-photos` → `/photos` (read-only) |
+| `hub` | built from `deploy/Dockerfile` (`groundsnap:local`) | always | `127.0.0.1:8080`, `127.0.0.1:8090` (tailnet listener, when `TAILNET_PORT=8090`; [setup/tailscale.md](../setup/tailscale.md)) | `./config` → `/config` (read-only), `hub-data` → `/data`, `icloud-photos` → `/photos` (read-only) |
 | `icloudpd` | `icloudpd/icloudpd:latest` | with `--profile photos` | `127.0.0.1:8081` (its sign-in page) | `icloud-photos` → `/data`, `icloudpd-session` → `/config` |
 
 The image contains the built-in plugins and the external plugins in `plugins/` (for example `./plugins/icloud-photos/index.ts`).

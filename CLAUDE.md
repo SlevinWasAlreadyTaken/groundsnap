@@ -30,7 +30,8 @@ Run typecheck and the tests before every commit.
 
 - Product and scope: `docs/spec.md`. Choices and their reasons: `docs/decisions/` (one file per decision; add one for each significant choice).
 - Plugin contract and how push and pull work: `docs/plugins.md`, `packages/plugin-api/src/contract.ts`. Packages, tests and CI: `docs/development.md`. Deployment: `docs/deploy/`. Reference plugins: `google-calendar` (calendar plugin, OAuth Connect, notify-only push), `alertmanager` (feed with push carrying data), `spotify` (OAuth Connect).
-- External plugin reference: `icloud-photos` (TypeScript run directly by Node, reads a folder kept by icloudpd, serves signed image links).
+- External plugin reference: `icloud-photos` (TypeScript run directly by Node, reads a folder kept by icloudpd, serves photos behind `requireScope`).
+- Authorization: `packages/server/src/interfaces/http/bearer.ts` (tokens on any listener; Tailscale identity on `TAILNET_PORT` only), tailnet grants in `auth/provider.ts`. Guide: `docs/setup/tailscale.md`.
 - User setup guides, one per connector, steps with links and a checkable state: `docs/setup/`. The end-to-end test of the calendar path: `docs/setup/first-test.md`. When a connector changes, update its guide in the same commit.
 
 ## Rules, and why
@@ -41,6 +42,8 @@ Run typecheck and the tests before every commit.
 - Secrets (calendar links, tokens, client secrets, webhook secrets) live only in `.env` and `config/sources.json`, both gitignored, and are never logged or echoed in errors. A calendar share link is as sensitive as a password.
 - Webhook errors never echo the payload, and config errors name the bad field, never its value: both reach logs and HTTP answers.
 - Anything that sends the owner's data to the Claude API is opt-in and off by default. The product promise is that data leaves the server only when the owner asks.
+- Every route that returns the owner's data goes through the authorization layer and the audit log: plugins use `requireScope`. No public or signed links (decision 0011).
+- `Tailscale-User-Login` is trusted only on the tailnet listener; never route anything but `tailscale serve` to `TAILNET_PORT`.
 - Plugins run with the server's rights. Built-ins are reviewed code; the docs tell owners to install only plugins they trust.
 - Commit messages and repository files contain no model identifiers.
 

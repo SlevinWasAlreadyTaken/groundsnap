@@ -16,7 +16,7 @@ Deployment files are in `deploy/`: [deploy guide](deploy/README.md).
 ## Flows
 
 - **Data flow (background).** The server pulls each source on its schedule (`SyncService` for calendars, `FeedService` for feeds) and stores a snapshot. Webhooks (`POST /hooks/<id>`) push changes or trigger an immediate pull.
-- **Request flow.** A client (Claude over MCP, a widget with a device token) asks the server. The server checks the token's scopes, answers from storage, and records the call in the audit log. A request never reaches an outside service.
+- **Request flow.** A client (Claude over MCP, a widget with a device token or an allowed Tailscale identity on the tailnet listener) asks the server. The server checks the caller's scopes, answers from storage, and records the call in the audit log. A request never reaches an outside service.
 
 ```mermaid
 flowchart LR

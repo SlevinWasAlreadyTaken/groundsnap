@@ -7,7 +7,9 @@ services:
       dockerfile: deploy/Dockerfile
     image: groundsnap:local
     env_file: ../../.env
-    ports: ["127.0.0.1:8080:8080"]   # local only; expose through a reverse proxy or tunnel
+    ports:
+      - "127.0.0.1:8080:8080"        # local only; expose through a reverse proxy or tunnel
+      - "127.0.0.1:8090:8090"        # tailnet listener (TAILNET_PORT=8090): for `tailscale serve` only
     volumes:
       - ../../config:/config:ro
       - hub-data:/data

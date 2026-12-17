@@ -1,5 +1,6 @@
 /** Composition root: the only place that knows every concrete adapter. */
 import { mkdirSync } from "node:fs";
+import { createServer } from "node:http";
 import { dirname } from "node:path";
 import { GroundSnapOAuthProvider } from "./auth/provider.js";
 import { OwnerPassword, SessionSigner } from "./auth/secrets.js";
@@ -15,6 +16,7 @@ import { systemClock } from "@groundsnap/core";
 import { SyncService } from "@groundsnap/core";
 import { AgendaTodayWidget, WidgetRegistry } from "@groundsnap/core";
 import { createApp, makeConsentRenderer } from "./interfaces/http/app.js";
+import { markTailnet } from "./interfaces/http/bearer.js";
 import { buildFeeds, loadPlugins } from "./plugins/host.js";
 
 const config = loadConfig();
@@ -89,4 +91,11 @@ const app = createApp({
   publicUrl: config.publicUrl,
   ...(config.trustProxy !== undefined ? { trustProxy: config.trustProxy } : {}),
 });
-app.listen(config.port, () => console.log(`listening on :${config.port} as ${config.publicUrl.origin}`));
+createServer(app).listen(config.port, () => console.log(`listening on :${config.port} as ${config.publicUrl.origin}`));
+if (config.tailnetPort !== undefined) {
+  // Tailscale Serve only: requests here may be identified by their Tailscale login (see bearer.ts).
+  createServer((req, res) => {
+    markTailnet(req);
+    app(req, res);
+  }).listen(config.tailnetPort, () => console.log(`tailnet listener on :${config.tailnetPort} (for Tailscale Serve only)`));
+}

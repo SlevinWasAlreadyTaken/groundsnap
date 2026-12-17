@@ -53,6 +53,11 @@ export interface AppConfig {
   ownerPassword: string;
   /** Express "trust proxy" value when behind a tunnel or reverse proxy (e.g. "loopback", 1). */
   trustProxy?: string | number | boolean;
+  /**
+   * Second listener for Tailscale Serve only. Requests there may be identified by their Tailscale
+   * login (Tailscale-User-Login) instead of a token. Never point any other proxy at it.
+   */
+  tailnetPort?: number;
   sources: SourceConfig[];
   /** Calendars provided by plugins. */
   calendarPlugins: FeedConfig[];
@@ -113,6 +118,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (!ownerPassword || ownerPassword.length < 12) throw new Error("OWNER_PASSWORD must be set (12+ characters)");
   const port = Number(env.PORT ?? 8080);
   const trustProxy = parseTrustProxy(env.TRUST_PROXY);
+  const tailnetPort = env.TAILNET_PORT ? Number(env.TAILNET_PORT) : undefined;
+  if (tailnetPort !== undefined && (!Number.isInteger(tailnetPort) || tailnetPort <= 0 || tailnetPort === port)) {
+    throw new Error("TAILNET_PORT must be a port number different from PORT");
+  }
   return {
     port,
     databasePath: env.DATABASE_PATH ?? "data/hub.sqlite",
@@ -120,6 +129,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     publicUrl: parsePublicUrl(env.PUBLIC_URL, port),
     ownerPassword,
     ...(trustProxy !== undefined ? { trustProxy } : {}),
+    ...(tailnetPort !== undefined ? { tailnetPort } : {}),
     sources: file.sources.flatMap((s) => ("kind" in s ? [{ ...s, url: resolveSecret(s.url, env) }] : [])),
     calendarPlugins: file.sources.flatMap((s) => ("plugin" in s ? [resolvePluginInstance(s, env)] : [])),
     feeds: file.feeds.map((f) => resolvePluginInstance(f, env)),

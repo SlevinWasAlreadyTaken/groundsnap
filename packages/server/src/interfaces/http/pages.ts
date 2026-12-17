@@ -82,6 +82,8 @@ export interface AdminView {
   audit: AuditEntry[];
   feeds?: FeedRow[];
   newDeviceToken?: { label: string; token: string };
+  /** A form error to show, e.g. a bad Tailscale login. */
+  error?: string;
 }
 
 export interface FeedRow {
@@ -115,7 +117,9 @@ export function adminPage(v: AdminView, allScopes: readonly Scope[]): string {
   const devices = v.devices.length
     ? `<table><tr><th>Device</th><th>Scopes</th><th>Last used</th><th></th></tr>${v.devices
         .map(
-          (d) => `<tr class="${d.revokedAt ? "revoked" : ""}"><td>${esc(d.label)}</td><td>${esc(d.scopes.join(" "))}</td><td>${when(
+          (d) => `<tr class="${d.revokedAt ? "revoked" : ""}"><td>${esc(d.label)}${
+            d.kind === "tailnet" ? `<br><span class="muted">Tailscale: ${esc(d.subject ?? "")}</span>` : ""
+          }</td><td>${esc(d.scopes.join(" "))}</td><td>${when(
             d.lastUsedAt,
           )}</td><td>${
             d.revokedAt
@@ -124,7 +128,7 @@ export function adminPage(v: AdminView, allScopes: readonly Scope[]): string {
           }</td></tr>`,
         )
         .join("")}</table>`
-    : `<p class="muted">No device token yet.</p>`;
+    : `<p class="muted">No device yet.</p>`;
 
   const fresh = v.newDeviceToken
     ? `<div class="card"><p><b>Token for ${esc(v.newDeviceToken.label)}</b>. Copy it now: it will not be shown again.</p><code class="token">${esc(
@@ -165,14 +169,24 @@ export function adminPage(v: AdminView, allScopes: readonly Scope[]): string {
 <form method="post" action="/admin/logout" style="float:right;margin-top:-36px"><button class="secondary">Sign out</button></form>
 <h2>Connected applications</h2><div class="card">${clients}</div>
 <h2>Sources and feeds</h2><div class="card">${feeds}</div>
-<h2>Device tokens</h2>
+<h2>Devices</h2>
 <p class="muted">For widgets and screens that cannot open a sign-in page, such as an iPhone widget or an e-ink display.</p>
+${v.error ? `<div class="card"><p style="color:#A3261C">${esc(v.error)}</p></div>` : ""}
 ${fresh}
 <div class="card">${devices}
 <form method="post" action="/admin/devices" style="margin-top:16px">
-  <label>New device name<input type="text" name="label" placeholder="iPhone widget" maxlength="80" required></label>
+  <h3>New device token</h3>
+  <label>Device name<input type="text" name="label" placeholder="E-ink display" maxlength="80" required></label>
   ${scopeBoxes(allScopes, false).replace('value="widgets:read"', 'value="widgets:read" checked')}
   <div class="row"><button type="submit">Create token</button></div>
+</form>
+<form method="post" action="/admin/tailnet-devices" style="margin-top:16px">
+  <h3>Allow a Tailscale user (no token)</h3>
+  <p class="muted">Requests that reach GroundSnap through Tailscale Serve on the tailnet port are identified by the user's Tailscale login. Use this for widgets that cannot hold a secret.</p>
+  <label>Device name<input type="text" name="label" placeholder="iPhone widgets" maxlength="80" required></label>
+  <label>Tailscale login<input type="text" name="login" placeholder="you@example.com" maxlength="200" required></label>
+  ${scopeBoxes(allScopes, false).replace('value="widgets:read"', 'value="widgets:read" checked').replace('value="media:read"', 'value="media:read" checked')}
+  <div class="row"><button type="submit">Allow</button></div>
 </form></div>
 <h2>Recent calls</h2><div class="card">${audit}</div>`,
   );

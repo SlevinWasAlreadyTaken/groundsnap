@@ -26,6 +26,8 @@ Then in `.env`: `PUBLIC_URL=https://your-tunnel-address` and `TRUST_PROXY=loopba
 
 Without a tunnel everything still works on your own network; only push updates and remote clients don't.
 
+**Private access for your own devices (no public address):** Tailscale, with GroundSnap's tailnet listener: [tailscale.md](tailscale.md). Devices you allow are identified by their Tailscale login, so widgets need no token.
+
 ## 3. Sources: where data comes from
 
 | Connector | Gives | Effort | Guide |
@@ -35,6 +37,7 @@ Without a tunnel everything still works on your own network; only push updates a
 | Proton Calendar | Your Proton calendar | 2 min | [proton-calendar.md](proton-calendar.md) |
 | Prometheus Alertmanager | Alerts firing now, by push or pull | 10 min | [alertmanager.md](alertmanager.md) |
 | YouTube, AniList, Spotify | Videos, anime episodes, music | 2–10 min | [media.md](media.md) |
+| Tailscale (access, not a source) | Your phone and widgets reach GroundSnap privately, identified by Tailscale | 10 min | [tailscale.md](tailscale.md) |
 | iCloud Photos (external plugin) | Photos taken on this day in earlier years | 20 min, plus the first download | [icloud-photos.md](icloud-photos.md) |
 
 ## Writing or updating a guide

@@ -18,6 +18,6 @@ echo "ok   /widgets needs a token"
 curl -fsS "$BASE/.well-known/oauth-protected-resource" | grep -q '"scopes_supported"' || fail "OAuth resource metadata missing"
 echo "ok   OAuth resource metadata"
 
-code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/plugins/photos/photo?p=2020/01/01/x.jpg&exp=1&sig=x")
-[ "$code" = "403" ] || fail "external plugin icloud-photos not mounted (got $code, expected 403)"
-echo "ok   external plugin icloud-photos loaded"
+code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Tailscale-User-Login: someone@example.com' "$BASE/plugins/photos/photo/2020/01/01/x.jpg")
+[ "$code" = "401" ] || fail "photo route of the external icloud-photos plugin: got $code, expected 401 (mounted and guarded)"
+echo "ok   external plugin icloud-photos loaded, its photos need authorization"

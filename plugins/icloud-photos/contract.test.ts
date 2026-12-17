@@ -14,6 +14,6 @@ pluginContract(plugin, {
     { name: "a photo taken on this day in 2020", options: { directory: root }, now: new Date(2026, 11, 18, 12).toISOString() },
     { name: "no photo on this day", options: { directory: root }, now: new Date(2026, 5, 1, 12).toISOString(), expectData: false },
   ],
-  invalidOptions: [{ directory: "" }, { perYear: 0 }, { linkHours: 0 }],
+  invalidOptions: [{ directory: "" }, { perYear: 0 }, { max: 0 }],
   failure: { options: { directory: join(root, "missing") } },
 });

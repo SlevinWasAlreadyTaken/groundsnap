@@ -54,7 +54,9 @@ Then open `http://localhost:8080/admin` and sign in with the owner password.
 curl -H "Authorization: Bearer gs_dt_..." localhost:8080/widgets/agenda-today/data
 ```
 
-Every client and device token can be revoked from the admin page, and every call is logged there.
+A widget that cannot hold a token (a Claude iPhone widget) reaches GroundSnap through Tailscale instead: you allow your Tailscale login on the admin page ([docs/setup/tailscale.md](docs/setup/tailscale.md)).
+
+Every client, device token and Tailscale device can be revoked from the admin page, and every call is logged there.
 
 **Add sources and feeds.** Step-by-step guides, with links to the pages to visit: [docs/setup/](docs/setup/README.md). Start with your calendars: [Google Calendar](docs/setup/google-calendar.md) (API with push updates, or the iCal link) and [Proton Calendar](docs/setup/proton-calendar.md). Writing your own: [docs/plugins.md](docs/plugins.md).
 

@@ -44,13 +44,13 @@ Restart: `docker compose up -d hub`. On k3s, sign in through a port-forward: [de
 
 ## 4. Use it
 
-- Widget: `GET /widgets/photos-on-this-day/data` (token with `widgets:read`). Each photo has an `image_url`.
+- Widget: `GET /widgets/photos-on-this-day/data`. Each photo has an `image_url`: `/plugins/photos/photo/YYYY/MM/DD/<file>`.
 - Claude: `get_feed_items` with `feed_ids: ["photos"]`.
-- An `image_url` is a signed link to one photo that works **without a token** for 48 hours (`linkHours`), so a widget can show it as a plain image. Anyone who gets a link can open that photo until it expires; links are remade at every sync (hourly).
+- Every request, data or image, needs GroundSnap's authorization with `widgets:read` or `media:read`: an OAuth token, a device token, or a Tailscale device you allowed ([tailscale.md](tailscale.md)). Each image request is in the audit log. There is no public link.
 
 **Done when** the *Photos* row on `/admin` shows *connected* with a count of years, and on a day you took photos in an earlier year, `/widgets/photos-on-this-day/data` lists them and an `image_url` opens the photo in a browser.
 
 ## Not yet
 
-- A Claude iPhone widget cannot hold a token, so it cannot read `/widgets/.../data` yet. Giving widgets a read-only feed without a token is an open decision (see the roadmap).
+- A Claude iPhone widget cannot hold a token: it reads GroundSnap through Tailscale ([tailscale.md](tailscale.md)). That the Claude app's widgets reach a `ts.net` address over the iPhone's Tailscale connection is not tested yet.
 - HEIC files (if you download `original` size) are served as they are; most browsers and widgets cannot show them. Keep `--size medium`.

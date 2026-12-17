@@ -20,6 +20,7 @@ import {
   type GroundSnapPlugin,
   type PluginContext,
   type PluginStore,
+  type RequireScope,
   type WebhookRequest,
   type WebhookResult,
 } from "@groundsnap/plugin-api";
@@ -74,7 +75,7 @@ export interface PluginMount {
   pluginName: string;
   hasConnect: boolean;
   status(): Promise<{ connected: boolean; detail?: string }>;
-  router(requireOwner: RequestHandler): Router;
+  router(requireOwner: RequestHandler, requireScope: RequireScope): Router;
 }
 
 /** What the HTTP layer needs to receive pushes for one feed at POST /hooks/<feed id>. */
@@ -181,9 +182,9 @@ export function buildFeeds(
         pluginName: plugin.name,
         hasConnect: true,
         status: () => setup.status(instance, ctx),
-        router(requireOwner) {
+        router(requireOwner, requireScope) {
           const router = express.Router();
-          setup.routes(router, instance, ctx, requireOwner);
+          setup.routes(router, instance, ctx, requireOwner, requireScope);
           return router;
         },
       };
