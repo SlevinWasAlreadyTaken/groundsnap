@@ -1,15 +1,9 @@
 {
+  // Type-checks the whole monorepo against the packages' sources (no build needed).
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2023",
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
-    "strict": true,
-    "noUncheckedIndexedAccess": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "outDir": "dist",
-    "rootDir": ".",
-    "types": ["node"]
+    "noEmit": true,
+    "customConditions": ["groundsnap-source"]
   },
-  "include": ["src", "test", "plugins"]
+  "include": ["packages/*/src", "packages/*/test", "packages/*/scripts", "plugins/*/*.ts", "vitest.config.ts"]
 }

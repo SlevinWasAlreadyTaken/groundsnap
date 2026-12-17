@@ -1,0 +1,15 @@
+{
+  "name": "@groundsnap/plugin-icloud-photos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Photos taken on this day in earlier years, from a folder kept by icloudpd. Loaded by path; Node runs the TypeScript directly.",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "@groundsnap/core": "*",
+    "@groundsnap/plugin-api": "*",
+    "zod": "^4.6.7"
+  }
+}

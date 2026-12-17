@@ -8,3 +8,6 @@ data/
 node_modules/
 dist/
 config/sources.json
+
+# Kubernetes: your config copied into the k3s overlay
+deploy/k8s/overlays/k3s/sources.json

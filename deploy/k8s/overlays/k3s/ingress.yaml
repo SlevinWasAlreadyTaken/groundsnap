@@ -1,0 +1,18 @@
+# Traefik is k3s's default ingress controller. Set the host to your domain (and PUBLIC_URL to match).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hub
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: groundsnap.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: hub
+                port:
+                  name: http

@@ -139,19 +139,18 @@ Each item has the same shape:
 
 `sensitive: true` marks items a lock screen or shared display should hide (a flat listing's address, for example).
 
-## External plugins in this repository
+## Where plugins live
 
-`plugins/` holds plugins that are not part of the server: each implements the contract and is loaded from the `plugins` list in the config. `docker-compose.yml` mounts the folder at `/app/plugins`.
+Every plugin is a workspace package in `plugins/<id>/` (`@groundsnap/plugin-<id>`). It depends on `@groundsnap/core` and `@groundsnap/plugin-api` only, never on the server, and passes the contract suite in `plugins/<id>/contract.test.ts` ([development.md](development.md#contract-tests)).
 
-| Plugin | What it gives | Guide |
-|---|---|---|
-| `icloud-photos` | Photos taken on this day in earlier years, from a copy of iCloud Photos kept by icloudpd | [setup/icloud-photos.md](setup/icloud-photos.md) |
+- **Built-in** plugins (`google-calendar`, `alertmanager`, `youtube`, `anilist`, `spotify`) are dependencies of the server, listed in `BUILTIN_PLUGINS` (`packages/server/src/plugins/host.ts`).
+- **External** plugins are loaded by path from the `plugins` list in `config/sources.json`. In this repository: `icloud-photos` ([setup/icloud-photos.md](setup/icloud-photos.md)), loaded as `./plugins/icloud-photos/index.ts`. The image ships the `plugins/` folder.
 
-A plugin can be TypeScript: Node 22.18+ runs it directly. Import only types from the server (`import type`), so the plugin does not depend on its code.
+An external plugin can be TypeScript (Node 22.18+ runs it directly, with type-only imports from the packages) or plain JavaScript.
 
 ## Writing a plugin
 
-A plugin is an ES module whose default export follows the contract in [`src/plugins/types.ts`](../src/plugins/types.ts). Plain JavaScript works, no build step needed:
+A plugin is an ES module whose default export follows the contract in [`packages/plugin-api/src/contract.ts`](../packages/plugin-api/src/contract.ts). Plain JavaScript works, no build step needed:
 
 ```js
 // my-plugins/weather.mjs
@@ -162,7 +161,7 @@ export default {
   id: "weather",                    // used as "plugin" in the config
   name: "Weather",
   description: "Today's forecast.",
-  domain: "media",                  // which scope can read it: "media", "mail" or "ops"
+  domain: "media",                  // which scope reads it: "media", "mail" or "ops"
   defaultRefreshMinutes: 60,
   options: z.object({ city: z.string() }),   // validated before the plugin runs
 
@@ -203,10 +202,10 @@ What the context gives a plugin:
 
 Optional parts:
 
-- `createWidgets({ feeds, clock, instances })` returns widgets. Most are a `FeedListWidget` (see [`src/core/feed-widgets.ts`](../src/core/feed-widgets.ts)) with a query.
+- `createWidgets({ feeds, clock, instances })` returns widgets. Most are a `FeedListWidget` (see [`packages/core/src/feed-widgets.ts`](../packages/core/src/feed-widgets.ts)) with a query.
 - `webhook` adds push: `receive(req, instance, ctx)` turns the payload (`req.body`, parsed JSON; `req.raw`, the bytes) into `{ upsert: [...items], remove: [...ids] }`. The server handles the route, the secret, limits and audit. Return `RESYNC` (from `types.ts`) when the payload only says something changed. Add `verify(req, secret, instance, ctx)` (may be async) only for a tool that signs its payloads. A push-only plugin returns a source without `fetchItems`. The Alertmanager plugin is the reference.
 - `createCalendarSource(instance, ctx)` instead of `createSource`, with `domain: "calendar"`, makes a calendar plugin: it returns `{ descriptor, fetchEvents(window) }` and is configured under `sources`. Google Calendar is the reference.
-- `setup` adds an account connection. For a standard OAuth provider, `oauthSetup` and `oauthAccess` in [`src/plugins/oauth-connect.ts`](../src/plugins/oauth-connect.ts) do the whole flow (Spotify and Google use them).
+- `setup` adds an account connection. For a standard OAuth provider, `oauthSetup` and `oauthAccess` in [`packages/plugin-api/src/oauth-connect.ts`](../packages/plugin-api/src/oauth-connect.ts) do the whole flow (Spotify and Google use them).
 - `setup`, written by hand: `status()` for the admin page, and `routes(router, instance, ctx, requireOwner)` mounted under `/plugins/<feed id>/`. A `connect` route is linked from the admin page. Protect owner-only routes with `requireOwner`. An OAuth callback arrives without the owner's cookie (it comes from another site), so check a single-use `state` you saved in `store` instead. The Spotify plugin is the reference.
 
 Guidelines:
@@ -215,6 +214,6 @@ Guidelines:
 - Give items stable `id`s within the feed.
 - Put the time an item happened in `publishedAt`, the time it will happen in `startsAt`.
 - Keep `fetchItems` to a few requests; it runs every `refreshMinutes`.
-- Test with a fixture and a fake `fetch` (see `test/plugins.test.ts`).
+- Add `contract.test.ts` with `pluginContract` and recorded fixtures; it must pass in CI.
 
 When the plugin API changes in a breaking way, `PLUGIN_API_VERSION` goes up and plugins written for an older version are refused at start-up with a clear message.

@@ -1,0 +1,25 @@
+{
+  "name": "@groundsnap/plugin-youtube",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Latest videos from chosen YouTube channels.",
+  "exports": {
+    ".": {
+      "groundsnap-source": "./index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@groundsnap/core": "*",
+    "@groundsnap/plugin-api": "*",
+    "zod": "^4.6.7"
+  }
+}

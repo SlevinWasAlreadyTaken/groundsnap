@@ -2,7 +2,7 @@
  * iCloud Photos for GroundSnap: "on this day", photos taken on today's date in earlier years.
  *
  * An external plugin: it is not part of the server's code. It implements the plugin contract
- * (src/plugins/types.ts) and nothing else from the server, and the server loads it from the
+ * (@groundsnap/plugin-api) and nothing from the server, and the server loads it from the
  * "plugins" list in config/sources.json. Node runs this TypeScript file directly (type stripping,
  * Node 22.18 or later), so it needs no build step.
  *
@@ -29,9 +29,9 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readdir, realpath, stat } from "node:fs/promises";
 import { extname, join, relative, sep } from "node:path";
 import { z } from "zod";
-import type { FeedItem } from "../../src/core/feeds.js";
-import type { WidgetProvider, WidgetSnapshot } from "../../src/core/widgets.js";
-import type { GroundSnapPlugin, PluginContext } from "../../src/plugins/types.js";
+import type { FeedItem } from "@groundsnap/core";
+import type { WidgetProvider, WidgetSnapshot } from "@groundsnap/core";
+import type { GroundSnapPlugin, PluginContext } from "@groundsnap/plugin-api";
 
 const PLUGIN_ID = "icloud-photos";
 /** Feed domain, which decides the scope that reads it: photos are personal media, read with media:read. */

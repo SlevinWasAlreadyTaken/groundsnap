@@ -1,0 +1,32 @@
+{
+  "name": "@groundsnap/plugin-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The plugin contract, helpers for plugins, and the contract test kit (./testing, needs vitest) every plugin runs.",
+  "exports": {
+    ".": {
+      "groundsnap-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "groundsnap-source": "./src/testing.ts",
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@groundsnap/core": "*",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "express": "^5.3.0"
+  }
+}

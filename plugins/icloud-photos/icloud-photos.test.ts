@@ -3,13 +3,10 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { InMemoryFeedRepository } from "../../src/adapters/storage/feeds.js";
-import { InMemoryPluginStore } from "../../src/adapters/storage/plugin-store.js";
-import { FeedService } from "../../src/core/feeds.js";
-import { buildFeeds, loadPlugins } from "../../src/plugins/host.js";
-import { fixedClock } from "../../test/helpers.js";
-import plugin, { findOnThisDay, photoKey, safePhotoFile } from "./index.js";
 import express from "express";
+import { FeedService } from "@groundsnap/core";
+import { MemoryFeedRepository, MemoryPluginStore, testContext } from "@groundsnap/plugin-api/testing";
+import plugin, { findOnThisDay, photoKey, safePhotoFile } from "./index.js";
 
 // Local noon on 18 December 2026: the tests run in any time zone.
 const NOW = new Date(2026, 11, 18, 12).toISOString();
@@ -79,40 +76,30 @@ describe("iCloud Photos plugin (external)", () => {
     expect(await safePhotoFile(root, "2019/12/18/../../../x.jpg")).toBeUndefined();
   });
 
-  describe("loaded through the plugin host, served over HTTP", () => {
+  describe("served over HTTP", () => {
     let server: Server;
     let base: string;
-    let feeds: FeedService;
-    const clock = fixedClock(NOW);
+    let imageUrl = "";
 
     beforeAll(async () => {
-      const plugins = await loadPlugins([new URL("./index.ts", import.meta.url).pathname]);
-      expect(plugins.at(-1)!.id).toBe("icloud-photos");
       server = createServer();
       await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
       const { port } = server.address() as { port: number };
       base = `http://127.0.0.1:${port}`;
-      const stores = new Map<string, InMemoryPluginStore>();
-      const built = buildFeeds(
-        [{ id: "photos", label: "Photos", plugin: "icloud-photos", options: { directory: root } }],
-        plugins,
-        {
-          clock,
-          fetch: (() => Promise.reject(new Error("no network"))) as typeof fetch,
-          publicUrl: new URL(base),
-          storeFor: (id) => stores.get(id) ?? stores.set(id, new InMemoryPluginStore()).get(id)!,
-          log: () => {},
-        },
-      );
-      feeds = new FeedService(built.sources, new InMemoryFeedRepository(), clock);
-      const app = express();
+      const ctx = testContext({ now: NOW, store: new MemoryPluginStore(), publicUrl: base });
+      const instance = { id: "photos", label: "Photos", refreshMinutes: 60, options: plugin.options.parse({ directory: root }) };
+      const source = plugin.createSource!(instance, ctx);
+      const feeds = new FeedService([source], new MemoryFeedRepository(), ctx.clock);
+      const router = express.Router();
       const deny: express.RequestHandler = (_req, res) => void res.status(401).end();
-      for (const m of built.mounts) app.use(`/plugins/${m.instanceId}`, m.router(deny));
+      plugin.setup!.routes(router, instance, ctx, deny);
+      const app = express();
+      app.use("/plugins/photos", router);
       server.on("request", app);
-      expect(await built.mounts[0]!.status()).toMatchObject({ connected: true });
+      expect(await plugin.setup!.status(instance, ctx)).toMatchObject({ connected: true });
       const [result] = await feeds.syncDue(true);
       expect(result).toMatchObject({ ok: true, count: 5 });
-      const [widget] = built.widgets(feeds);
+      const [widget] = plugin.createWidgets!({ feeds, clock: ctx.clock, instances: [source.descriptor] });
       const snap = await widget!.snapshot();
       expect(snap.widget_id).toBe("photos-on-this-day");
       const photos = (snap.data as { photos: { image_url: string; title: string; year: number }[] }).photos;
@@ -121,7 +108,6 @@ describe("iCloud Photos plugin (external)", () => {
       imageUrl = photos[1]!.image_url;
     });
     afterAll(() => new Promise<void>((r) => server.close(() => r())));
-    let imageUrl = "";
 
     it("serves a photo by its signed link, with no token", async () => {
       const res = await fetch(imageUrl);
@@ -145,7 +131,4 @@ describe("iCloud Photos plugin (external)", () => {
     });
   });
 
-  it("depends only on the plugin contract", () => {
-    expect(plugin).toMatchObject({ apiVersion: 1, id: "icloud-photos", domain: "media" });
-  });
 });

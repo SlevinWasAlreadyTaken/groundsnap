@@ -1,0 +1,41 @@
+# GroundSnap with Docker Compose: the base deployment.
+# From the repository root: `docker compose up -d --build` (compose.yaml there includes this file).
+services:
+  hub:
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile
+    image: groundsnap:local
+    env_file: ../../.env
+    ports: ["127.0.0.1:8080:8080"]   # local only; expose through a reverse proxy or tunnel
+    volumes:
+      - ../../config:/config:ro
+      - hub-data:/data
+      # Photos downloaded by icloudpd, read-only (icloud-photos plugin, directory "/photos").
+      - icloud-photos:/photos:ro
+    restart: unless-stopped
+
+  # iCloud Photos downloader, optional: `docker compose --profile photos up -d`.
+  # Type the Apple ID password and the 2FA code at http://127.0.0.1:8081 (no login: never expose it).
+  # Apple asks for 2FA again about every two months. Guide: docs/setup/icloud-photos.md.
+  icloudpd:
+    image: icloudpd/icloudpd:latest
+    profiles: ["photos"]
+    environment:
+      TZ: ${TZ:-Europe/Paris}
+    ports: ["127.0.0.1:8081:8080"]
+    command: >
+      icloudpd --directory /data --cookie-directory /config
+      --username ${ICLOUD_USERNAME:-}
+      --password-provider webui --mfa-provider webui
+      --size medium --skip-videos --skip-live-photos
+      --watch-with-interval 3600
+    volumes:
+      - icloud-photos:/data
+      - icloudpd-session:/config
+    restart: unless-stopped
+
+volumes:
+  hub-data:
+  icloud-photos:
+  icloudpd-session:

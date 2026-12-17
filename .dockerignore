@@ -1,7 +1,11 @@
-node_modules
-dist
+**/node_modules
+**/dist
 data
 .env
+config/sources.json
 *.bundle
 *.zip
 .git
+.github
+docs
+deploy/k8s

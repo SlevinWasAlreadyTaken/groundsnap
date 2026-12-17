@@ -6,24 +6,38 @@ The owner is French-speaking and writes in French; reply in English, and keep co
 
 ## Commands
 
-- `npm test`: all tests, offline and in memory. One file: `npx vitest run test/google-calendar.test.ts`.
-- `npm run typecheck`
+Run from the repository root (npm workspaces).
+
+- `npm test`: unit and contract tests, offline and in memory. One file: `npx vitest run packages/server/test/google-calendar.test.ts`. Contracts only: `npm run test:contract`.
+- `npm run typecheck`: all packages and plugins, against their sources.
+- `npm run build`: each package to `dist/` (production only; dev and tests use sources through the `groundsnap-source` condition).
 - `npm run dev`: needs `.env` (from `.env.example`) and `config/sources.json` (from `config/sources.example.json`).
-- `OWNER_PASSWORD=... npx tsx scripts/oauth-smoke.ts http://localhost:8080`: the OAuth flow against a running server, with the MCP SDK's own client.
+- `docker compose up -d --build`: the reference deployment (`compose.yaml` includes `deploy/compose/compose.yaml`).
+- `OWNER_PASSWORD=... npx tsx --conditions=groundsnap-source packages/server/scripts/oauth-smoke.ts http://localhost:8080`: the OAuth flow against a running server, with the MCP SDK's own client.
+- `./deploy/ci/smoke.sh http://127.0.0.1:8080`: smoke test of a running server.
 
 Run typecheck and the tests before every commit.
+
+## Layout
+
+- `packages/core` (`@groundsnap/core`): domain and ports. Imports nothing.
+- `packages/plugin-api` (`@groundsnap/plugin-api`): plugin contract (`src/contract.ts`), OAuth Connect helpers, contract test kit (`src/testing.ts`, entry `./testing`). Imports only core.
+- `packages/server` (`@groundsnap/server`): HTTP, MCP, OAuth, SQLite, iCal source, plugin host; composition root `src/main.ts`.
+- `plugins/<id>` (`@groundsnap/plugin-<id>`): one adapter each, with `fixtures/` and `contract.test.ts`. Built in: google-calendar, alertmanager, youtube, anilist, spotify. External (loaded by path from the config): icloud-photos.
+- `deploy/`: `Dockerfile`, `compose/`, `k8s/` (base, `components/icloud-photos`, `overlays/k3s`, `overlays/kind`), `ci/smoke.sh`. CI: `.github/workflows/ci.yml` (tests, contracts, Compose smoke, Kind deployment), `image.yml` (GHCR).
 
 ## Where to start reading
 
 - Product and scope: `docs/spec.md`. Choices and their reasons: `docs/decisions/` (one file per decision; add one for each significant choice).
-- Plugin contract and how push and pull work: `docs/plugins.md`, `src/plugins/types.ts`. Reference plugins: `google-calendar` (calendar plugin, OAuth Connect, notify-only push), `alertmanager` (feed with push carrying data), `spotify` (OAuth Connect).
-- External plugins (not part of the server, loaded from the config): `plugins/`. Reference: `icloud-photos` (reads a folder kept by icloudpd, serves signed image links).
+- Plugin contract and how push and pull work: `docs/plugins.md`, `packages/plugin-api/src/contract.ts`. Packages, tests and CI: `docs/development.md`. Deployment: `docs/deploy/`. Reference plugins: `google-calendar` (calendar plugin, OAuth Connect, notify-only push), `alertmanager` (feed with push carrying data), `spotify` (OAuth Connect).
+- External plugin reference: `icloud-photos` (TypeScript run directly by Node, reads a folder kept by icloudpd, serves signed image links).
 - User setup guides, one per connector, steps with links and a checkable state: `docs/setup/`. The end-to-end test of the calendar path: `docs/setup/first-test.md`. When a connector changes, update its guide in the same commit.
 
 ## Rules, and why
 
-- `src/core` imports nothing from `src/adapters`, `src/interfaces` or `src/plugins`; wiring lives in `src/main.ts`. This keeps every integration replaceable and the core testable without a network.
-- A new integration is a plugin or an adapter, plus a test with a recorded fixture and a fake `fetch`. Tests must run offline because CI and cloud sessions have no access to most third-party APIs.
+- `core` imports nothing; `plugin-api` imports only `core`; a plugin imports only `core` and `plugin-api`, never the server. Wiring lives in `packages/server/src/main.ts`.
+- A new integration is a plugin in `plugins/<id>` with recorded fixtures and a `contract.test.ts` that passes `pluginContract`. Tests run offline: use `fakeFetch`; the contract suite disables the global `fetch`.
+- Docker Compose is the reference deployment. Keep `deploy/compose`, `deploy/k8s` and the docs in `docs/deploy/` in step when the image, ports, volumes or environment change.
 - Secrets (calendar links, tokens, client secrets, webhook secrets) live only in `.env` and `config/sources.json`, both gitignored, and are never logged or echoed in errors. A calendar share link is as sensitive as a password.
 - Webhook errors never echo the payload, and config errors name the bad field, never its value: both reach logs and HTTP answers.
 - Anything that sends the owner's data to the Claude API is opt-in and off by default. The product promise is that data leaves the server only when the owner asks.

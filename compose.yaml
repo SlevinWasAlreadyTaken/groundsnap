@@ -1,0 +1,4 @@
+# Entry point for `docker compose` at the repository root. The deployment lives in deploy/compose/.
+include:
+  - path: deploy/compose/compose.yaml
+    env_file: .env

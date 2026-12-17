@@ -20,7 +20,9 @@ To be clear about privacy: once an AI reads data, it goes to that AI's provider,
 **Also for individuals.** The same server runs at home in one container, for your own calendars, feeds and widgets.
 
 - Specification: [docs/spec.md](docs/spec.md)
-- Architecture (ports and adapters): [docs/architecture.md](docs/architecture.md)
+- Architecture and packages: [docs/architecture.md](docs/architecture.md)
+- Development, tests and CI: [docs/development.md](docs/development.md)
+- Deployment (Docker Compose, k3s): [docs/deploy/](docs/deploy/README.md)
 - Decisions: [docs/decisions/](docs/decisions/)
 
 ## Status
@@ -28,7 +30,8 @@ To be clear about privacy: once an AI reads data, it goes to that AI's provider,
 MVP in progress, single user:
 
 - **Calendars:** Proton and Gmail merged read-only.
-- **Feeds from plugins, by pull or by webhook:** Prometheus Alertmanager (alerts firing now), YouTube, AniList, Spotify. Write your own: [docs/plugins.md](docs/plugins.md).
+- **Calendars by API:** Google Calendar with push updates.
+- **Feeds from plugins, by pull or by webhook:** Prometheus Alertmanager (alerts firing now), YouTube, AniList, Spotify, iCloud Photos ("on this day", through icloudpd). Write your own: [docs/plugins.md](docs/plugins.md).
 - **Clients:** Claude and other AI agents over MCP with OAuth 2.1; widgets and screens over a widget API with device tokens.
 
 ## Run it
@@ -36,8 +39,10 @@ MVP in progress, single user:
 ```sh
 cp .env.example .env                            # set OWNER_PASSWORD and the calendar feed URLs
 cp config/sources.example.json config/sources.json
-docker compose up --build                       # or: npm install && npm run dev
+docker compose up -d --build                    # or, from source: npm install && npm run dev
 ```
+
+Docker Compose is the reference deployment; a single-node k3s setup is in [docs/deploy/k3s.md](docs/deploy/k3s.md).
 
 Then open `http://localhost:8080/admin` and sign in with the owner password.
 
@@ -59,6 +64,18 @@ How access works: [docs/decisions/0004-oauth-authorization-server.md](docs/decis
 
 ```sh
 npm install
-npm test
 npm run typecheck
+npm test                 # unit and plugin contract tests, offline
 ```
+
+Layout:
+
+| Path | Contents |
+|---|---|
+| `packages/core` | Domain and ports, no dependencies |
+| `packages/plugin-api` | Plugin contract, helpers, contract test kit |
+| `packages/server` | HTTP, MCP, OAuth, storage, plugin host |
+| `plugins/<id>` | One adapter per folder, each with its contract test |
+| `deploy/` | Dockerfile, Docker Compose, Kubernetes (k3s, Kind), CI smoke test |
+
+Details: [docs/development.md](docs/development.md).

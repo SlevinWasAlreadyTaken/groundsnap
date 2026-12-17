@@ -2,7 +2,7 @@
 
 Photos taken on today's date in earlier years, for a widget or for Claude. Read with the `media:read` scope (or `widgets:read` through the widget).
 
-This connector is an **external plugin** (`plugins/icloud-photos/`): it is not part of the server's code, only an implementation of the plugin contract, loaded from your config.
+This connector is an **external plugin** (`plugins/icloud-photos/`): it implements the plugin contract and the server loads it from your config.
 
 Apple has no public iCloud Photos API. The photos are downloaded by [icloudpd](https://github.com/icloud-photos-downloader/icloud_photos_downloader), an open-source tool that signs in like icloud.com does. It runs in its own container; GroundSnap only reads the folder it fills and never sees your Apple ID password.
 
@@ -11,14 +11,14 @@ Apple has no public iCloud Photos API. The photos are downloaded by [icloudpd](h
 ## 1. Prepare your Apple account (on your iPhone)
 
 1. **Settings** → *your name* → **iCloud** → turn on **Access iCloud Data on the Web**.
-2. If **Advanced Data Protection** is on (same page), either turn it off or add `--adp-web-access` to icloudpd's command in `docker-compose.yml` (see [icloudpd's authentication guide](https://icloud-photos-downloader.github.io/icloud_photos_downloader/authentication.html#adp)).
+2. If **Advanced Data Protection** is on (same page), either turn it off or add `--adp-web-access` to icloudpd's command in `deploy/compose/compose.yaml` (see [icloudpd's authentication guide](https://icloud-photos-downloader.github.io/icloud_photos_downloader/authentication.html#adp)).
 
 ## 2. Start icloudpd and sign in
 
 1. In `.env`: `ICLOUD_USERNAME=your-apple-id@example.com` and check `TZ` (folders are dated in that time zone; GroundSnap uses the same).
 2. Start it: `docker compose --profile photos up -d icloudpd`.
 3. On the server, open <http://127.0.0.1:8081> (icloudpd's page, local only: it has no login), type your Apple ID password, then the 2FA code your iPhone shows.
-4. The first download can take hours for a large library. icloudpd keeps the **medium** size (smaller JPEGs, enough for a widget), skips videos and Live Photo clips, and checks for new photos every hour. Change these in `docker-compose.yml`.
+4. The first download can take hours for a large library. icloudpd keeps the **medium** size (smaller JPEGs, enough for a widget), skips videos and Live Photo clips, and checks for new photos every hour. Change these in `deploy/compose/compose.yaml` (or `deploy/k8s/components/icloud-photos/icloudpd.yaml` on k3s).
 
 Photos land in the `icloud-photos` volume as `YYYY/MM/DD/IMG_….JPG`.
 
@@ -36,11 +36,11 @@ In `config/sources.json`:
 }
 ```
 
-- `docker-compose.yml` already mounts `./plugins` at `/app/plugins` and icloudpd's folder at `/photos`, read-only.
+- The image contains `./plugins/icloud-photos/index.ts`. Compose and the k3s overlay mount icloudpd's folder at `/photos`, read-only.
 - Outside Docker (`npm run dev`), set `directory` to the folder icloudpd writes to.
 - The plugin is TypeScript that Node runs directly: Node 22.18 or later.
 
-Restart: `docker compose up -d hub`.
+Restart: `docker compose up -d hub`. On k3s, sign in through a port-forward: [deploy/k3s.md](../deploy/k3s.md#icloud-photos-sign-in).
 
 ## 4. Use it
 

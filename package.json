@@ -4,21 +4,26 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.18"
   },
+  "workspaces": [
+    "packages/core",
+    "packages/plugin-api",
+    "plugins/alertmanager",
+    "plugins/anilist",
+    "plugins/google-calendar",
+    "plugins/spotify",
+    "plugins/youtube",
+    "plugins/icloud-photos",
+    "packages/server"
+  ],
   "scripts": {
-    "dev": "tsx watch src/main.ts",
-    "build": "tsc -p tsconfig.build.json",
-    "start": "node dist/main.js",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "express": "^5.3.0",
-    "express-rate-limit": "^8.7.6",
-    "node-ical": "^0.27.7",
-    "zod": "^4.6.7"
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:contract": "vitest run --project contract",
+    "dev": "tsx watch --conditions=groundsnap-source packages/server/src/main.ts",
+    "start": "node packages/server/dist/main.js"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",

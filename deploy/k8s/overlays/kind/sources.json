@@ -1,0 +1,7 @@
+{
+  "sources": [],
+  "feeds": [
+    { "id": "photos", "label": "Photos", "plugin": "icloud-photos", "options": { "directory": "/photos" } }
+  ],
+  "plugins": ["./plugins/icloud-photos/index.ts"]
+}

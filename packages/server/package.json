@@ -1,0 +1,24 @@
+{
+  "name": "@groundsnap/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The GroundSnap server: HTTP, MCP, OAuth, storage, plugin host. Composition root in src/main.ts.",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@groundsnap/core": "*",
+    "@groundsnap/plugin-alertmanager": "*",
+    "@groundsnap/plugin-anilist": "*",
+    "@groundsnap/plugin-api": "*",
+    "@groundsnap/plugin-google-calendar": "*",
+    "@groundsnap/plugin-spotify": "*",
+    "@groundsnap/plugin-youtube": "*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "node-ical": "^0.27.7",
+    "zod": "^4.6.7"
+  }
+}

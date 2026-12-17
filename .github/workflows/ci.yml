@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Typecheck and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx vitest run --project unit
+      - run: npm run build
+
+  contract:
+    name: Plugin contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:contract
+
+  compose:
+    name: Docker Compose smoke test
+    needs: [test, contract]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test configuration
+        run: |
+          printf 'OWNER_PASSWORD=compose-ci-test-password\nPUBLIC_URL=http://localhost:8080\n' > .env
+          cp deploy/k8s/overlays/kind/sources.json config/sources.json
+      - run: docker compose up -d --build --wait
+      - run: ./deploy/ci/smoke.sh http://127.0.0.1:8080
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v
+
+  kind:
+    name: Kubernetes (Kind) deployment test
+    needs: [test, contract]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deploy/Dockerfile -t groundsnap:ci .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: groundsnap
+          config: deploy/k8s/overlays/kind/kind-config.yaml
+      - run: kind load docker-image groundsnap:ci --name groundsnap
+      - name: The k3s overlay renders
+        run: |
+          echo '{}' > deploy/k8s/overlays/k3s/sources.json
+          kubectl kustomize deploy/k8s/overlays/k3s > /dev/null
+      - run: kubectl apply -k deploy/k8s/overlays/kind
+      - run: kubectl -n groundsnap rollout status deployment/hub --timeout=180s
+      - name: Smoke test through a port-forward
+        run: |
+          kubectl -n groundsnap port-forward svc/hub 8080:8080 > /tmp/port-forward.log 2>&1 &
+          ./deploy/ci/smoke.sh http://127.0.0.1:8080
+      - if: failure()
+        run: |
+          kubectl -n groundsnap get all
+          kubectl -n groundsnap describe deployment/hub
+          kubectl -n groundsnap logs deployment/hub --tail=200

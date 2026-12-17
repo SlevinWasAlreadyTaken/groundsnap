@@ -1,99 +1,69 @@
-# Architecture: ports and adapters
+# Architecture
 
-The code follows a **hexagonal architecture** (ports and adapters). The business core sits in the middle and knows nothing about Proton, Strava, SQLite, HTTP or MCP. It only talks to **ports**: TypeScript interfaces, the equivalent of Go interfaces. **Adapters** at the edge implement those ports.
+GroundSnap is a hexagonal (ports and adapters) application split into workspace packages. The core holds the domain and the ports. Adapters implement the ports. The server wires them together and exposes them over HTTP and MCP.
 
-Two flows meet in the core:
+## Packages
 
-- **Request flow (teal, two-way, on request).** A client, such as the iPhone widget or an AI agent, asks a question through an inbound adapter. The core checks the caller's scopes, answers from its own store and logs the call.
-- **Data flow (amber, one-way, in the background).** On a schedule, outbound adapters pull each source into the server. A client request never reaches Proton or Strava directly.
+| Package | Path | Contains | May import |
+|---|---|---|---|
+| `@groundsnap/core` | `packages/core` | Domain model, calendar merge and sync, feeds, widgets, ports (`CalendarSource`, `EventRepository`, `FeedRepository`, `AuditLog`, `Clock`) | Nothing |
+| `@groundsnap/plugin-api` | `packages/plugin-api` | The plugin contract (`GroundSnapPlugin`, `PluginContext`, webhooks), OAuth Connect helpers, the contract test kit (`./testing`) | `core` |
+| `@groundsnap/plugin-<id>` | `plugins/<id>` | One adapter each: `google-calendar`, `alertmanager`, `youtube`, `anilist`, `spotify` (built in), `icloud-photos` (external) | `core`, `plugin-api` |
+| `@groundsnap/server` | `packages/server` | HTTP (admin, widgets, webhooks), MCP, OAuth 2.1, SQLite storage, iCal source, plugin host, composition root (`src/main.ts`) | Everything above |
 
-Data comes in from your sources on the left, and clients ask on the right (the slide deck shows the same picture mirrored). Dashed boxes and lines are planned. Today the calendar adapter, the widget API, the MCP server and SQLite storage run.
+Deployment files are in `deploy/`: [deploy guide](deploy/README.md).
+
+## Flows
+
+- **Data flow (background).** The server pulls each source on its schedule (`SyncService` for calendars, `FeedService` for feeds) and stores a snapshot. Webhooks (`POST /hooks/<id>`) push changes or trigger an immediate pull.
+- **Request flow.** A client (Claude over MCP, a widget with a device token) asks the server. The server checks the token's scopes, answers from storage, and records the call in the audit log. A request never reaches an outside service.
 
 ```mermaid
 flowchart LR
-  Core["<b>Business core · src/core</b><br/>Normalise every source<br/>Merge and remove duplicates<br/>Check scopes, read-only<br/>Build widget snapshots<br/>Log every call<br/><i>Ports: Source · Repository · AccessGuard · AuditLog</i>"]
-
-  subgraph Out["Outbound adapters · src/adapters"]
-    CalAd["Calendar<br/>iCal, Google"]
-    FitAd["Fitness<br/>(planned)"]
-    MailAd["Mail & files<br/>(planned)"]
-    Store["Storage<br/>SQLite + audit log"]
+  subgraph Sources
+    G[Google Calendar API]
+    P[Proton / iCal links]
+    A[Alertmanager]
+    M[YouTube · AniList · Spotify]
+    I[icloudpd folder]
   end
-
-  subgraph Sources["Your sources"]
-    Cal["Proton, Gmail"]
-    Fit["Strava, Apple Health"]
-    Mail["Mail, Nextcloud"]
+  subgraph Plugins["plugins/* (adapters)"]
+    PG[google-calendar]
+    PA[alertmanager]
+    PM[youtube · anilist · spotify]
+    PI[icloud-photos]
   end
-
-  Disk[("Your own disk")]
-
-  subgraph Clients["Clients"]
-    Widget["iPhone widget"]
-    Claude["Claude & AI agents"]
-    Eink["E-ink & dashboards"]
+  subgraph Server["packages/server"]
+    ICS[iCal source]
+    Host[Plugin host]
+    Core[["packages/core<br/>merge · sync · feeds · widgets"]]
+    DB[(SQLite)]
+    HTTP[Widget API · admin · webhooks]
+    MCP[MCP + OAuth 2.1]
   end
-
-  subgraph In["Inbound adapters · src/interfaces"]
-    WidgetAPI["Widget API<br/>widget snapshots"]
-    MCP["MCP server<br/>read-only tools"]
-    Display["Display feed<br/>(planned)"]
-  end
-
-  Core <--> WidgetAPI
-  Core <--> MCP
-  Core <-.-> Display
-  WidgetAPI <--> Widget
-  MCP <--> Claude
-  Display <-.-> Eink
-
-  Cal --> CalAd
-  Fit -.-> FitAd
-  Mail -.-> MailAd
-  CalAd --> Core
-  FitAd -.-> Core
-  MailAd -.-> Core
-
-  Disk <--> Store
-  Store <--> Core
-
-  classDef planned stroke-dasharray: 5 5,color:#666
-  classDef core fill:#E6F2EF,stroke:#1F7A6C,stroke-width:2px,color:#0F1E2E
-  class Display,FitAd,MailAd,Fit,Mail planned
-  class Core core
-
-  linkStyle 0,1,2,3,4,5 stroke:#1F7A6C,stroke-width:2px
-  linkStyle 6,7,8,9,10,11 stroke:#C27A1A,stroke-width:2px
-  linkStyle 12,13 stroke:#888,stroke-width:1.5px
+  G --> PG --> Host
+  A --> PA --> Host
+  M --> PM --> Host
+  I --> PI --> Host
+  P --> ICS --> Core
+  Host --> Core
+  Core <--> DB
+  Core --> HTTP --> W[Widgets, screens]
+  Core --> MCP --> C[Claude, agents]
 ```
 
-Storage (grey) is used by both flows: sync writes into it, and requests read from it.
+## Ports and their adapters
 
-## How the code maps to the diagram
-
-| Diagram box | Code |
+| Port (in `core`) | Adapters |
 |---|---|
-| Widget API | `src/interfaces/http/server.ts` (`GET /widgets`, `/widgets/{id}`, `/widgets/{id}/data`, `/audit`) |
-| MCP server | `src/interfaces/mcp/server.ts` (`list_events`, `next_event`, `get_widget_data`) |
-| Check scopes | `src/adapters/auth/access-guard.ts` (`DevTokenGuard`, to be replaced by OAuth 2.1) |
-| Business core | `src/core`: `merge.ts`, `calendar-service.ts`, `sync-service.ts`, `widgets.ts`, `ports.ts` |
-| Calendar adapter | `src/adapters/sources/ics-source.ts`, registered in `src/adapters/sources/registry.ts` |
-| Storage | `src/adapters/storage/sqlite.ts` (in-memory twin for tests: `memory.ts`) |
-| Wiring | `src/main.ts`, the composition root |
+| `CalendarSource` | iCal (`server/src/adapters/sources/ics-source.ts`), `google-calendar` plugin |
+| `FeedSource` | `alertmanager`, `youtube`, `anilist`, `spotify`, `icloud-photos` plugins |
+| `EventRepository`, `FeedRepository`, `AuditLog` | SQLite (`server/src/adapters/storage`), in-memory twins for tests |
+| `WidgetProvider` | `AgendaTodayWidget` (core), `FeedListWidget` (core, used by plugins), plugin-defined widgets |
 
 ## Rules
 
-- `src/core` imports nothing from `src/adapters` or `src/interfaces`.
-- `src/main.ts` is the only file that wires concrete adapters together (composition root).
-- New data source = new class implementing the source port + one line in `src/adapters/sources/registry.ts`. Today the only source port is `CalendarSource`; fitness and mail will get their own ports and models when they are built.
-- New storage (Postgres) = new class implementing `EventRepository` and `AuditLog`.
-- New client surface = new inbound adapter calling the same services.
-
-| Port | Role | Adapters today | Planned |
-|---|---|---|---|
-| `CalendarSource` | Fetch events from a calendar | `IcsCalendarSource` (Proton, Google secret iCal) | Google Calendar API, CalDAV, Proton Bridge |
-| Fitness / mail sources | Fetch activities, messages, files | none | Strava, Apple Health, IMAP, Nextcloud |
-| `EventRepository` | Store the merged timeline | SQLite, in-memory | Postgres (enterprise) |
-| `AuditLog` | Record every client call | SQLite, in-memory | Export, SIEM |
-| `AccessGuard` | Identify the caller and its scopes | Dev bearer token | OAuth 2.1, OIDC/SAML |
-| `WidgetProvider` | Produce a widget snapshot | `AgendaTodayWidget` | Fitness, mail digest, custom |
+- `packages/core` imports nothing. `packages/plugin-api` imports only `core`. A plugin imports only `core` and `plugin-api`, never the server.
+- `packages/server/src/main.ts` is the only place that wires concrete adapters together.
+- A new source is a plugin in `plugins/<id>` that passes the contract suite. A new storage is a class implementing the repository ports in the server.
+- Every plugin runs the contract suite (`plugins/<id>/contract.test.ts`); CI fails if one does not pass.
