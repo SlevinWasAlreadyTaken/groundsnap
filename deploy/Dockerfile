@@ -15,6 +15,8 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/packages ./packages
 # Built-in plugins (built) and external plugins such as ./plugins/icloud-photos/index.ts (run as TypeScript).
 COPY --from=build /app/plugins ./plugins
+# Owned by the runtime user, so a new named volume mounted here is writable.
+RUN mkdir -p /data && chown node:node /data
 USER node
 VOLUME ["/data"]
 EXPOSE 8080 8090
