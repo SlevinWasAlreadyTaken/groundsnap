@@ -139,6 +139,16 @@ Each item has the same shape:
 
 `sensitive: true` marks items a lock screen or shared display should hide (a flat listing's address, for example).
 
+## External plugins in this repository
+
+`plugins/` holds plugins that are not part of the server: each implements the contract and is loaded from the `plugins` list in the config. `docker-compose.yml` mounts the folder at `/app/plugins`.
+
+| Plugin | What it gives | Guide |
+|---|---|---|
+| `icloud-photos` | Photos taken on this day in earlier years, from a copy of iCloud Photos kept by icloudpd | [setup/icloud-photos.md](setup/icloud-photos.md) |
+
+A plugin can be TypeScript: Node 22.18+ runs it directly. Import only types from the server (`import type`), so the plugin does not depend on its code.
+
 ## Writing a plugin
 
 A plugin is an ES module whose default export follows the contract in [`src/plugins/types.ts`](../src/plugins/types.ts). Plain JavaScript works, no build step needed:

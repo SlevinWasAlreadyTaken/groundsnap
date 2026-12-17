@@ -35,6 +35,7 @@ Without a tunnel everything still works on your own network; only push updates a
 | Proton Calendar | Your Proton calendar | 2 min | [proton-calendar.md](proton-calendar.md) |
 | Prometheus Alertmanager | Alerts firing now, by push or pull | 10 min | [alertmanager.md](alertmanager.md) |
 | YouTube, AniList, Spotify | Videos, anime episodes, music | 2–10 min | [media.md](media.md) |
+| iCloud Photos (external plugin) | Photos taken on this day in earlier years | 20 min, plus the first download | [icloud-photos.md](icloud-photos.md) |
 
 ## Writing or updating a guide
 

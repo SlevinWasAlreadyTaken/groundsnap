@@ -17,6 +17,7 @@ Run typecheck and the tests before every commit.
 
 - Product and scope: `docs/spec.md`. Choices and their reasons: `docs/decisions/` (one file per decision; add one for each significant choice).
 - Plugin contract and how push and pull work: `docs/plugins.md`, `src/plugins/types.ts`. Reference plugins: `google-calendar` (calendar plugin, OAuth Connect, notify-only push), `alertmanager` (feed with push carrying data), `spotify` (OAuth Connect).
+- External plugins (not part of the server, loaded from the config): `plugins/`. Reference: `icloud-photos` (reads a folder kept by icloudpd, serves signed image links).
 - User setup guides, one per connector, steps with links and a checkable state: `docs/setup/`. The end-to-end test of the calendar path: `docs/setup/first-test.md`. When a connector changes, update its guide in the same commit.
 
 ## Rules, and why

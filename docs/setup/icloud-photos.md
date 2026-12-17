@@ -1,0 +1,56 @@
+# iCloud Photos: "on this day"
+
+Photos taken on today's date in earlier years, for a widget or for Claude. Read with the `media:read` scope (or `widgets:read` through the widget).
+
+This connector is an **external plugin** (`plugins/icloud-photos/`): it is not part of the server's code, only an implementation of the plugin contract, loaded from your config.
+
+Apple has no public iCloud Photos API. The photos are downloaded by [icloudpd](https://github.com/icloud-photos-downloader/icloud_photos_downloader), an open-source tool that signs in like icloud.com does. It runs in its own container; GroundSnap only reads the folder it fills and never sees your Apple ID password.
+
+> **Unofficial and fragile.** Apple asks for your 2FA code again about every two months, and can change its sign-in without notice. When that happens the widget keeps showing the last photos and the admin page shows the error; icloudpd's maintainers usually follow within days.
+
+## 1. Prepare your Apple account (on your iPhone)
+
+1. **Settings** → *your name* → **iCloud** → turn on **Access iCloud Data on the Web**.
+2. If **Advanced Data Protection** is on (same page), either turn it off or add `--adp-web-access` to icloudpd's command in `docker-compose.yml` (see [icloudpd's authentication guide](https://icloud-photos-downloader.github.io/icloud_photos_downloader/authentication.html#adp)).
+
+## 2. Start icloudpd and sign in
+
+1. In `.env`: `ICLOUD_USERNAME=your-apple-id@example.com` and check `TZ` (folders are dated in that time zone; GroundSnap uses the same).
+2. Start it: `docker compose --profile photos up -d icloudpd`.
+3. On the server, open <http://127.0.0.1:8081> (icloudpd's page, local only: it has no login), type your Apple ID password, then the 2FA code your iPhone shows.
+4. The first download can take hours for a large library. icloudpd keeps the **medium** size (smaller JPEGs, enough for a widget), skips videos and Live Photo clips, and checks for new photos every hour. Change these in `docker-compose.yml`.
+
+Photos land in the `icloud-photos` volume as `YYYY/MM/DD/IMG_….JPG`.
+
+## 3. Add the plugin to GroundSnap
+
+In `config/sources.json`:
+
+```json
+{
+  "plugins": ["./plugins/icloud-photos/index.ts"],
+  "feeds": [
+    { "id": "photos", "label": "Photos", "plugin": "icloud-photos",
+      "options": { "directory": "/photos", "perYear": 6, "max": 30 } }
+  ]
+}
+```
+
+- `docker-compose.yml` already mounts `./plugins` at `/app/plugins` and icloudpd's folder at `/photos`, read-only.
+- Outside Docker (`npm run dev`), set `directory` to the folder icloudpd writes to.
+- The plugin is TypeScript that Node runs directly: Node 22.18 or later.
+
+Restart: `docker compose up -d hub`.
+
+## 4. Use it
+
+- Widget: `GET /widgets/photos-on-this-day/data` (token with `widgets:read`). Each photo has an `image_url`.
+- Claude: `get_feed_items` with `feed_ids: ["photos"]`.
+- An `image_url` is a signed link to one photo that works **without a token** for 48 hours (`linkHours`), so a widget can show it as a plain image. Anyone who gets a link can open that photo until it expires; links are remade at every sync (hourly).
+
+**Done when** the *Photos* row on `/admin` shows *connected* with a count of years, and on a day you took photos in an earlier year, `/widgets/photos-on-this-day/data` lists them and an `image_url` opens the photo in a browser.
+
+## Not yet
+
+- A Claude iPhone widget cannot hold a token, so it cannot read `/widgets/.../data` yet. Giving widgets a read-only feed without a token is an open decision (see the roadmap).
+- HEIC files (if you download `original` size) are served as they are; most browsers and widgets cannot show them. Keep `--size medium`.
