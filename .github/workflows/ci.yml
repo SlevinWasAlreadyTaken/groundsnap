@@ -46,41 +46,48 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Test configuration
+      - name: Test configuration and secret
         run: |
-          printf 'OWNER_PASSWORD=compose-ci-test-password\nPUBLIC_URL=http://localhost:8080\n' > .env
-          cp deploy/k8s/overlays/kind/sources.json config/sources.json
+          { cat deploy/ci/config/server.yaml; echo '---'; cat deploy/ci/config/feeds.yaml; } > config/groundsnap.yaml
+          mkdir -p secrets && printf 'compose-ci-test-password' > secrets/owner_password
       - run: docker compose up -d --build --wait
-      - run: ./deploy/ci/smoke.sh http://127.0.0.1:8080
+      - run: ./deploy/ci/smoke.sh http://127.0.0.1:8080 http://127.0.0.1:8090
       - if: failure()
         run: docker compose logs
       - if: always()
         run: docker compose down -v
 
-  kind:
-    name: Kubernetes (Kind) deployment test
+  helm:
+    name: Helm chart on Kubernetes (Kind)
     needs: [test, contract]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v4
+      - name: Lint and render the chart
+        run: |
+          helm lint deploy/helm/groundsnap
+          helm lint deploy/helm/groundsnap -f deploy/helm/examples/k3s.yaml
+          helm template t deploy/helm/groundsnap -f deploy/helm/examples/k3s.yaml > /dev/null
+          ! helm template t deploy/helm/groundsnap --set-json 'config=[]' > /dev/null 2>&1
       - run: docker build -f deploy/Dockerfile -t groundsnap:ci .
       - uses: helm/kind-action@v1
         with:
           cluster_name: groundsnap
-          config: deploy/k8s/overlays/kind/kind-config.yaml
       - run: kind load docker-image groundsnap:ci --name groundsnap
-      - name: The k3s overlay renders
+      - name: Install
         run: |
-          echo '{}' > deploy/k8s/overlays/k3s/sources.json
-          kubectl kustomize deploy/k8s/overlays/k3s > /dev/null
-      - run: kubectl apply -k deploy/k8s/overlays/kind
-      - run: kubectl -n groundsnap rollout status deployment/hub --timeout=180s
-      - name: Smoke test through a port-forward
+          kubectl create namespace groundsnap
+          kubectl -n groundsnap create secret generic groundsnap-secrets --from-literal=owner_password=kind-ci-test-password
+          helm install groundsnap deploy/helm/groundsnap -n groundsnap -f deploy/ci/helm-values.yaml --wait --timeout 3m
+      - name: Smoke test through port-forwards
         run: |
-          kubectl -n groundsnap port-forward svc/hub 8080:8080 > /tmp/port-forward.log 2>&1 &
-          ./deploy/ci/smoke.sh http://127.0.0.1:8080
+          kubectl -n groundsnap port-forward svc/groundsnap 8080:8080 > /tmp/pf1.log 2>&1 &
+          kubectl -n groundsnap port-forward svc/groundsnap-network 8090:8090 > /tmp/pf2.log 2>&1 &
+          sleep 3
+          ./deploy/ci/smoke.sh http://127.0.0.1:8080 http://127.0.0.1:8090
       - if: failure()
         run: |
           kubectl -n groundsnap get all
-          kubectl -n groundsnap describe deployment/hub
-          kubectl -n groundsnap logs deployment/hub --tail=200
+          kubectl -n groundsnap describe deployment/groundsnap
+          kubectl -n groundsnap logs deployment/groundsnap --tail=200

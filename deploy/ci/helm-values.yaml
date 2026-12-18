@@ -1,0 +1,32 @@
+# Values for the Kind deployment test in CI. The secret groundsnap-secrets is created by the workflow.
+image:
+  repository: groundsnap
+  tag: ci
+  pullPolicy: Never
+config:
+  - apiVersion: groundsnap.dev/v1alpha1
+    kind: Server
+    metadata:
+      name: groundsnap
+    spec:
+      publicUrl: http://localhost:8080
+      owner:
+        password:
+          valueFrom: { file: /run/secrets/groundsnap/owner_password }
+      plugins:
+        - ./plugins/icloud-photos/index.ts
+      network:
+        listener: { port: 8090 }
+        identity:
+          wireguard:
+            peers:
+              - { name: ci-phone, address: 10.8.0.2 }
+  - apiVersion: groundsnap.dev/v1alpha1
+    kind: Feed
+    metadata:
+      name: photos
+    spec:
+      label: Photos
+      plugin: icloud-photos
+      options:
+        directory: /tmp/photos

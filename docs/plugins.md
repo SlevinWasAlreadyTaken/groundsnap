@@ -23,38 +23,48 @@ With both, the scheduled pull is a resync that corrects any missed push. Widgets
 
 Step-by-step setup for each, with links to the pages to visit: [setup/](setup/README.md).
 
-Feeds are configured in `config/sources.json`:
+Each feed is a `Feed` object in the configuration ([configuration.md](configuration.md)):
 
-```json
-{
-  "feeds": [
-    { "id": "youtube", "label": "YouTube", "plugin": "youtube",
-      "options": { "channels": ["UCxxxxxxxxxxxxxxxxxxxxxx"], "perChannel": 5 } },
-    { "id": "anime", "label": "Anime", "plugin": "anilist", "options": { "user": "your-name" } },
-    { "id": "spotify", "label": "Spotify", "plugin": "spotify",
-      "options": { "clientId": "env:SPOTIFY_CLIENT_ID", "clientSecret": "env:SPOTIFY_CLIENT_SECRET" } }
-  ]
-}
+```yaml
+apiVersion: groundsnap.dev/v1alpha1
+kind: Feed
+metadata:
+  name: spotify
+spec:
+  label: Spotify
+  plugin: spotify
+  options:
+    clientId: { valueFrom: { env: SPOTIFY_CLIENT_ID } }
+    clientSecret: { valueFrom: { file: /run/secrets/spotify_client_secret } }
 ```
 
-- `id` is yours to choose (lowercase, digits, dashes). It appears in URLs and in the data.
-- `refreshMinutes` overrides the plugin's default interval.
-- Any string `"env:NAME"` in `options` is read from the environment, so secrets stay in `.env`.
-- `webhookSecret` (on the feed, not in `options`) turns on the feed's webhook; see below.
+- `metadata.name` is yours to choose (lowercase, digits, dashes). It is the feed's id in URLs and in the data.
+- `spec.refreshMinutes` overrides the plugin's default interval.
+- A secret reference (`{ valueFrom: { env: NAME } }` or `{ valueFrom: { file: PATH } }`) can stand wherever a string goes in `options`.
+- `spec.webhookSecret` (a secret reference, not in `options`) turns on the feed's webhook; see below.
 - Bad options stop the server at start-up with the path of the bad field, never its value.
 
 ### Google Calendar
 
-A **calendar** plugin: configure it under `sources`, next to the iCal calendars, not under `feeds`. Its events are merged and deduplicated with the others (a meeting in Google and Proton shows once) and read with `calendar:read`.
+A **calendar** plugin: configure it as a `Calendar` object, not a `Feed`. Its events are merged and deduplicated with the others (a meeting in Google and Proton shows once) and read with `calendar:read`.
 
-```json
-{ "id": "google", "label": "Google", "plugin": "google-calendar", "color": "#1a73e8",
-  "webhookSecret": "env:GOOGLE_CALENDAR_WEBHOOK_SECRET",
-  "options": { "clientId": "env:GOOGLE_CLIENT_ID", "clientSecret": "env:GOOGLE_CLIENT_SECRET", "calendarId": "primary" } }
+```yaml
+apiVersion: groundsnap.dev/v1alpha1
+kind: Calendar
+metadata:
+  name: google
+spec:
+  label: Google
+  plugin: google-calendar
+  webhookSecret: { valueFrom: { env: GOOGLE_CALENDAR_WEBHOOK_SECRET } }
+  options:
+    clientId: { valueFrom: { env: GOOGLE_CLIENT_ID } }
+    clientSecret: { valueFrom: { env: GOOGLE_CLIENT_SECRET } }
+    calendarId: primary
 ```
 
 - Pull: `events.list` over the sync window, at every calendar sync. Scope `calendar.events.readonly` only.
-- Push: with `webhookSecret` and an https `PUBLIC_URL`, the plugin opens a Google watch channel to `/hooks/<id>` and renews it a day before it expires. Google's notification carries no data, only "something changed", so the plugin answers `RESYNC` and GroundSnap pulls that calendar at once. The channel token is the webhook secret.
+- Push: with `webhookSecret` and an https `publicUrl`, the plugin opens a Google watch channel to `/hooks/<id>` and renews it a day before it expires. Google's notification carries no data, only "something changed", so the plugin answers `RESYNC` and GroundSnap pulls that calendar at once. The channel token is the webhook secret.
 - The admin page says which mode is on: *Push on until …*, *Pull only …*, or *Push failed, pull still works: …*.
 
 Setup: [setup/google-calendar.md](setup/google-calendar.md).
@@ -63,10 +73,17 @@ Setup: [setup/google-calendar.md](setup/google-calendar.md).
 
 Readable with the `ops:read` scope. Push and pull can be used alone or together:
 
-```json
-{ "id": "prod", "label": "Production", "plugin": "alertmanager",
-  "webhookSecret": "env:ALERTMANAGER_WEBHOOK_SECRET",
-  "options": { "url": "http://alertmanager:9093" } }
+```yaml
+apiVersion: groundsnap.dev/v1alpha1
+kind: Feed
+metadata:
+  name: prod
+spec:
+  label: Production
+  plugin: alertmanager
+  webhookSecret: { valueFrom: { env: ALERTMANAGER_WEBHOOK_SECRET } }
+  options:
+    url: http://alertmanager:9093
 ```
 
 - **Push** (alerts show within seconds): add a receiver in `alertmanager.yml`. Keep `send_resolved: true`, so resolved alerts disappear.
@@ -99,7 +116,7 @@ Crunchyroll has no public API. Keep your watch list on [AniList](https://anilist
 ### Spotify
 
 1. At developer.spotify.com, create an app. Choose the Web API.
-2. Add the redirect URI `<PUBLIC_URL>/plugins/<feed id>/callback`, for example `https://home.example/plugins/spotify/callback`. Spotify accepts https addresses, and loopback addresses written with an IP (`http://127.0.0.1:8080/...`), not `localhost`: if you run locally, set `PUBLIC_URL=http://127.0.0.1:8080`.
+2. Add the redirect URI `<publicUrl>/plugins/<feed id>/callback`, for example `https://home.example/plugins/spotify/callback`. Spotify accepts https addresses, and loopback addresses written with an IP (`http://127.0.0.1:8080/...`), not `localhost`: if you run locally, set `publicUrl: http://127.0.0.1:8080`.
 3. Put the client id and secret in `.env` as `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`.
 4. On the admin page, click **Connect** next to the Spotify feed and sign in with Spotify.
 
@@ -109,7 +126,7 @@ GroundSnap asks for `user-read-currently-playing` and `user-read-recently-played
 
 ## Webhooks
 
-Any feed whose plugin has a `webhook` accepts pushes at `POST <PUBLIC_URL>/hooks/<feed id>` once `webhookSecret` is set. The admin page shows the address.
+Any feed whose plugin has a `webhook` accepts pushes at `POST <publicUrl>/hooks/<feed id>` once `webhookSecret` is set. The admin page shows the address.
 
 - The caller sends `Authorization: Bearer <webhookSecret>`. A plugin for a tool that signs its payloads instead (an HMAC header, like GitHub or Stripe) checks the signature itself, with the same secret as the key.
 - Bodies over 1 MB are refused; calls are rate limited and logged in the audit log (`webhook`, `webhook_rejected`).
@@ -144,7 +161,7 @@ Each item has the same shape:
 Every plugin is a workspace package in `plugins/<id>/` (`@groundsnap/plugin-<id>`). It depends on `@groundsnap/core` and `@groundsnap/plugin-api` only, never on the server, and passes the contract suite in `plugins/<id>/contract.test.ts` ([development.md](development.md#contract-tests)).
 
 - **Built-in** plugins (`google-calendar`, `alertmanager`, `youtube`, `anilist`, `spotify`) are dependencies of the server, listed in `BUILTIN_PLUGINS` (`packages/server/src/plugins/host.ts`).
-- **External** plugins are loaded by path from the `plugins` list in `config/sources.json`. In this repository: `icloud-photos` ([setup/icloud-photos.md](setup/icloud-photos.md)), loaded as `./plugins/icloud-photos/index.ts`. The image ships the `plugins/` folder.
+- **External** plugins are loaded by path from the Server's `spec.plugins` list. In this repository: `icloud-photos` ([setup/icloud-photos.md](setup/icloud-photos.md)), loaded as `./plugins/icloud-photos/index.ts`. The image ships the `plugins/` folder.
 
 An external plugin can be TypeScript (Node 22.18+ runs it directly, with type-only imports from the packages) or plain JavaScript.
 
@@ -182,11 +199,23 @@ export default {
 };
 ```
 
-Then list it in `config/sources.json`:
+Then list it in the Server's `spec.plugins` and add a Feed:
 
-```json
-{ "plugins": ["./my-plugins/weather.mjs"],
-  "feeds": [{ "id": "weather", "label": "Weather", "plugin": "weather", "options": { "city": "Paris" } }] }
+```yaml
+# in the Server object:
+spec:
+  plugins:
+    - ./my-plugins/weather.mjs
+---
+apiVersion: groundsnap.dev/v1alpha1
+kind: Feed
+metadata:
+  name: weather
+spec:
+  label: Weather
+  plugin: weather
+  options:
+    city: Paris
 ```
 
 What the context gives a plugin:

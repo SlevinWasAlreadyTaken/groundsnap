@@ -2,10 +2,10 @@
 
 | Target | Use it for | Files | Guide |
 |---|---|---|---|
-| Docker Compose | Every install: a home server, a VPS, one server per customer. The reference deployment. | `deploy/compose/compose.yaml`, `compose.yaml` | [compose.md](compose.md) |
-| k3s | A single-node Kubernetes server. | `deploy/k8s/base`, `deploy/k8s/overlays/k3s` | [k3s.md](k3s.md) |
-| Kind | CI only: the Kubernetes deployment test. | `deploy/k8s/overlays/kind` | [../development.md](../development.md#continuous-integration) |
+| Docker Compose | Every install: a home server, a VPS, one server per customer. The reference deployment. | `compose.yaml`, `deploy/compose/compose.yaml` | [compose.md](compose.md) |
+| Helm (k3s or any cluster) | Kubernetes, from a single-node k3s server to a company cluster. | `deploy/helm/groundsnap`, `deploy/helm/examples/k3s.yaml` | [kubernetes.md](kubernetes.md) |
+| Kind | CI only: the Helm chart's deployment test. | `deploy/ci/helm-values.yaml` | [../development.md](../development.md#continuous-integration) |
 
-All targets run the same image, built from `deploy/Dockerfile`, and read the same configuration: environment variables (`.env`, see `.env.example`) and `config/sources.json`.
+All targets run the same image (`deploy/Dockerfile`) and read the same configuration: YAML documents ([configuration.md](../configuration.md)) with secrets referenced from environment variables or files.
 
-The server keeps its state in one SQLite file (`/data/hub.sqlite`): run one replica, on one volume.
+The server keeps its state in one SQLite file (`/app/data/hub.sqlite` in the image): run one replica, on one volume.

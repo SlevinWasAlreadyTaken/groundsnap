@@ -39,9 +39,11 @@ export function migrateAuthTables(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS oauth_tokens_family ON oauth_tokens (family_id);
     CREATE INDEX IF NOT EXISTS oauth_tokens_client ON oauth_tokens (client_id);
   `);
-  // Added with tailnet grants: the Tailscale login a grant is for.
+  // Network grants: the subject ("<adapter>:<device id>") a grant is for.
   const columns = db.prepare("PRAGMA table_info(oauth_tokens)").all() as { name: string }[];
   if (!columns.some((c) => c.name === "subject")) db.exec("ALTER TABLE oauth_tokens ADD COLUMN subject TEXT");
+  // Grants made before adapters existed were Tailscale grants.
+  db.exec("UPDATE oauth_tokens SET kind = 'network', subject = 'tailscale:' || subject WHERE kind = 'tailnet'");
   db.exec("CREATE INDEX IF NOT EXISTS oauth_tokens_subject ON oauth_tokens (kind, subject)");
 }
 
@@ -188,14 +190,14 @@ export class SqliteAuthStore implements AuthStore {
 
   async listDeviceTokens(): Promise<TokenRecord[]> {
     const rows = this.db
-      .prepare("SELECT * FROM oauth_tokens WHERE kind IN ('device', 'tailnet') ORDER BY created_ms DESC")
+      .prepare("SELECT * FROM oauth_tokens WHERE kind IN ('device', 'network') ORDER BY created_ms DESC")
       .all() as unknown as TokenRow[];
     return rows.map(toToken);
   }
 
-  async findTailnetGrant(subject: string): Promise<TokenRecord | undefined> {
+  async findNetworkGrant(subject: string): Promise<TokenRecord | undefined> {
     const r = this.db
-      .prepare("SELECT * FROM oauth_tokens WHERE kind = 'tailnet' AND subject = ? AND revoked_ms IS NULL")
+      .prepare("SELECT * FROM oauth_tokens WHERE kind = 'network' AND subject = ? AND revoked_ms IS NULL")
       .get(subject) as TokenRow | undefined;
     return r && toToken(r);
   }

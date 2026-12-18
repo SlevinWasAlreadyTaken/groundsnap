@@ -1,0 +1,103 @@
+{{- $port := include "groundsnap.port" . }}
+{{- $networkPort := include "groundsnap.networkPort" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "groundsnap.name" . }}
+  labels:
+    {{- include "groundsnap.labels" . | nindent 4 }}
+spec:
+  replicas: 1                     # SQLite: one writer
+  strategy:
+    type: Recreate                # the volume is ReadWriteOnce
+  selector:
+    matchLabels:
+      {{- include "groundsnap.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "groundsnap.selector" . | nindent 8 }}
+      annotations:
+        # Restart when the configuration changes.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000           # the image's "node" user
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: hub
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ $port }}
+            {{- if $networkPort }}
+            - name: network
+              containerPort: {{ $networkPort }}
+            {{- end }}
+          {{- with .Values.secrets.envFromSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ . }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: data
+              mountPath: /app/data
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.secrets.mountSecret }}
+            - name: secrets
+              mountPath: /run/secrets/groundsnap
+              readOnly: true
+            {{- end }}
+            {{- if .Values.icloudpd.enabled }}
+            - name: photos
+              mountPath: /photos
+              readOnly: true
+            {{- end }}
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "groundsnap.name" . }}-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "groundsnap.name" . }}-data
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.secrets.mountSecret }}
+        - name: secrets
+          secret:
+            secretName: {{ .Values.secrets.mountSecret }}
+            defaultMode: 0440
+        {{- end }}
+        {{- if .Values.icloudpd.enabled }}
+        - name: photos
+          persistentVolumeClaim:
+            claimName: {{ include "groundsnap.name" . }}-icloud-photos
+            readOnly: true
+        {{- end }}

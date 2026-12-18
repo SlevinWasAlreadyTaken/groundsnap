@@ -27,8 +27,8 @@ export interface AuthCodeRecord {
   usedAt: Date | null;
 }
 
-/** "tailnet": a device identified by its Tailscale login instead of a token (no secret to present). */
-export type TokenKind = "access" | "refresh" | "device" | "tailnet";
+/** "network": a device identified by the private network (Tailscale, WireGuard) instead of a token. */
+export type TokenKind = "access" | "refresh" | "device" | "network";
 
 export interface TokenRecord {
   hash: string;
@@ -45,7 +45,7 @@ export interface TokenRecord {
   /** Human label for device tokens, e.g. "iPhone widget". */
   label: string | null;
   lastUsedAt: Date | null;
-  /** For kind "tailnet": the Tailscale login (lowercase) this grant is for. */
+  /** For kind "network": "<adapter>:<device id>", e.g. "tailscale:you@example.com", "wireguard:iphone". */
   subject?: string | null;
 }
 
@@ -66,8 +66,8 @@ export interface AuthStore {
   revokeToken(hash: string, at: Date): Promise<void>;
   revokeFamily(familyId: string, at: Date): Promise<void>;
   revokeClientTokens(clientId: string, at: Date): Promise<void>;
-  /** Device tokens and tailnet grants, newest first. */
+  /** Device tokens and network grants, newest first. */
   listDeviceTokens(): Promise<TokenRecord[]>;
-  /** The active (not revoked) tailnet grant for a Tailscale login. */
-  findTailnetGrant(subject: string): Promise<TokenRecord | undefined>;
+  /** The active (not revoked) network grant for a subject. */
+  findNetworkGrant(subject: string): Promise<TokenRecord | undefined>;
 }

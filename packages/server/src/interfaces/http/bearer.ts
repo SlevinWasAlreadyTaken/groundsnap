@@ -7,34 +7,39 @@
  *
  * A caller proves who it is in one of two ways:
  * - a bearer token (OAuth access token or device token), on any listener;
- * - its Tailscale identity, only on the tailnet listener (TAILNET_PORT). There, Tailscale Serve is the
- *   only caller: it sets Tailscale-User-Login for the device's user and strips any copy sent by the
- *   client. The owner allows each login on the admin page; the header is ignored everywhere else.
+ * - its network identity, only on the network listener, where the private network's front (Tailscale
+ *   Serve, or the TLS proxy on the WireGuard interface) is the only caller. The configured adapter
+ *   (auth/network-identity.ts) names the device; the owner allows it on the admin page. Elsewhere the
+ *   network's headers are ignored.
  */
 import type { IncomingMessage } from "node:http";
 import type { NextFunction, Request, Response } from "express";
 import type { GroundSnapOAuthProvider } from "../../auth/provider.js";
 import type { Principal } from "../../auth/principal.js";
+import { grantSubject, type NetworkIdentity } from "../../auth/network-identity.js";
 import { isScope, type Scope } from "../../auth/scopes.js";
 
 const stripSlash = (s: string) => s.replace(/\/+$/, "");
 
-const tailnetRequests = new WeakSet<IncomingMessage>();
+const networkRequests = new WeakSet<IncomingMessage>();
 
-/** Marks a request as received on the tailnet listener. Only the tailnet server calls this. */
-export function markTailnet(req: IncomingMessage): void {
-  tailnetRequests.add(req);
+/** Marks a request as received on the network listener. Only that listener calls this. */
+export function markNetwork(req: IncomingMessage): void {
+  networkRequests.add(req);
 }
 
-export const isTailnetRequest = (req: IncomingMessage): boolean => tailnetRequests.has(req);
-
-export const TAILSCALE_LOGIN_HEADER = "tailscale-user-login";
+export const isNetworkRequest = (req: IncomingMessage): boolean => networkRequests.has(req);
 
 /**
  * Requires a caller with at least one of `scopes` (or any authenticated caller when none is given).
  * Sets res.locals.principal.
  */
-export function requireToken(provider: GroundSnapOAuthProvider, resourceMetadataUrl: string, scopes?: Scope | Scope[]) {
+export function requireToken(
+  provider: GroundSnapOAuthProvider,
+  resourceMetadataUrl: string,
+  scopes?: Scope | Scope[],
+  network?: NetworkIdentity,
+) {
   const wanted = scopes === undefined ? [] : Array.isArray(scopes) ? scopes : [scopes];
   const challenge = (error?: string, description?: string) => {
     const parts = [`resource_metadata="${resourceMetadataUrl}"`];
@@ -52,12 +57,13 @@ export function requireToken(provider: GroundSnapOAuthProvider, resourceMetadata
 
   return async (req: Request, res: Response, next: NextFunction) => {
     const header = req.headers.authorization ?? "";
-    const tailnetLogin = req.headers[TAILSCALE_LOGIN_HEADER];
+    const deviceId = !header && network && isNetworkRequest(req) ? network.identify(req) : undefined;
 
-    if (!header && isTailnetRequest(req) && typeof tailnetLogin === "string") {
-      const grant = await provider.verifyTailnetLogin(tailnetLogin);
+    if (deviceId !== undefined) {
+      const grant = await provider.verifyNetworkSubject(grantSubject(network!, deviceId));
       if (!grant) {
-        res.set("WWW-Authenticate", challenge("invalid_token", "This Tailscale user is not allowed")).status(401).json({ error: "invalid_token", error_description: "This Tailscale user is not allowed" });
+        const text = `This ${network!.label} device is not allowed`;
+        res.set("WWW-Authenticate", challenge("invalid_token", text)).status(401).json({ error: "invalid_token", error_description: text });
         return;
       }
       if (!allowed(grant.scopes)) return void insufficient(res);

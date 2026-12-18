@@ -1,0 +1,9 @@
+apiVersion: groundsnap.dev/v1alpha1
+kind: Feed
+metadata:
+  name: photos
+spec:
+  label: Photos
+  plugin: icloud-photos
+  options:
+    directory: /photos

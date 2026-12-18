@@ -24,6 +24,7 @@ import { isResync, WebhookPayloadError } from "@groundsnap/plugin-api";
 import type { SyncService } from "@groundsnap/core";
 import { buildMcpServer, type McpDeps } from "../mcp/server.js";
 import { requireToken } from "./bearer.js";
+import { grantSubject, type NetworkIdentity } from "../../auth/network-identity.js";
 import { adminPage, consentPage, layout, loginPage, type AdminView } from "./pages.js";
 
 export interface AppDeps extends McpDeps {
@@ -45,6 +46,8 @@ export interface AppDeps extends McpDeps {
   sync?: SyncService;
   /** Calendar sources, for the admin page. */
   calendarSources?: { id: string; label: string; kind: string }[];
+  /** How the network listener identifies devices (Tailscale, WireGuard), when it is on. */
+  network?: NetworkIdentity;
 }
 
 const SESSION_COOKIE = "gs_owner";
@@ -194,6 +197,9 @@ export function createApp(deps: AppDeps): express.Express {
       devices: await deps.authStore.listDeviceTokens(),
       audit: await deps.audit.recent(50),
       feeds,
+      ...(deps.network
+        ? { network: { label: deps.network.label, idLabel: deps.network.idLabel, ...(deps.network.knownIds ? { knownIds: [...deps.network.knownIds] } : {}) } }
+        : {}),
       ...extra,
     };
   };
@@ -239,22 +245,25 @@ export function createApp(deps: AppDeps): express.Express {
       next(err);
     }
   });
-  app.post("/admin/tailnet-devices", form, sameOrigin, requireOwner, async (req, res, next) => {
+  app.post("/admin/network-devices", form, sameOrigin, requireOwner, async (req, res, next) => {
     try {
+      const network = deps.network;
       const label = String(req.body.label ?? "").trim();
-      const login = String(req.body.login ?? "");
+      const id = network?.normalizeId(String(req.body.device ?? ""));
       const scopes = formList(req.body.scope);
       let record;
       try {
-        record = await deps.provider.createTailnetGrant(label, login, scopes);
+        if (!network) throw new Error("No network listener is configured (spec.network in the Server config)");
+        if (!id) throw new Error(`Not a valid ${network.idLabel}`);
+        record = await deps.provider.createNetworkGrant(label, grantSubject(network, id), scopes);
       } catch (err) {
         return sendHtml(res, 400, adminPage(await adminView({ error: err instanceof Error ? err.message : "Invalid input" }), ALL_SCOPES));
       }
       await deps.audit.record({
         at: deps.clock.now(),
         clientId: "owner",
-        action: "tailnet_device_allowed",
-        detail: { label: record.label, login: record.subject, scopes: record.scopes },
+        action: "network_device_allowed",
+        detail: { label: record.label, device: record.subject, scopes: record.scopes },
       });
       res.redirect(303, "/admin");
     } catch (err) {
@@ -285,7 +294,7 @@ export function createApp(deps: AppDeps): express.Express {
       const unknown = scopes.filter((s) => !isScope(s));
       // Fail closed: a plugin asking for a scope the server does not know gets no route at all.
       if (scopes.length === 0 || unknown.length > 0) throw new Error(`Plugin ${mount.instanceId}: unknown scope(s) ${unknown.join(", ") || "(none)"}`);
-      const check = requireToken(deps.provider, resourceMetadataUrl, scopes as Scope[]);
+      const check = requireToken(deps.provider, resourceMetadataUrl, scopes as Scope[], deps.network);
       return (req: Request, res: Response, next: NextFunction) =>
         void check(req, res, () => {
           const principal = res.locals.principal as Principal;
@@ -354,7 +363,7 @@ export function createApp(deps: AppDeps): express.Express {
   });
 
   // ---- MCP ------------------------------------------------------------------------------
-  const anyToken = requireToken(deps.provider, resourceMetadataUrl);
+  const anyToken = requireToken(deps.provider, resourceMetadataUrl, undefined, deps.network);
   app.post("/mcp", anyToken, express.json({ limit: "1mb" }), async (req, res, next) => {
     try {
       const principal = res.locals.principal as Principal;
@@ -375,7 +384,7 @@ export function createApp(deps: AppDeps): express.Express {
   });
 
   // ---- Widget API -----------------------------------------------------------------------
-  const widgetsToken = requireToken(deps.provider, resourceMetadataUrl, "widgets:read");
+  const widgetsToken = requireToken(deps.provider, resourceMetadataUrl, "widgets:read", deps.network);
   app.get("/widgets", widgetsToken, (_req, res) => {
     res.json(deps.widgets.list());
   });

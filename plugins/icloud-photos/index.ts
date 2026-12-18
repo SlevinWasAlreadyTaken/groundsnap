@@ -3,7 +3,7 @@
  *
  * An external plugin: it is not part of the server's code. It implements the plugin contract
  * (@groundsnap/plugin-api) and nothing from the server, and the server loads it from the
- * "plugins" list in config/sources.json. Node runs this TypeScript file directly (type stripping,
+ * Server's spec.plugins list (config/groundsnap.yaml). Node runs this TypeScript file directly (type stripping,
  * Node 22.18 or later), so it needs no build step.
  *
  * Apple has no public iCloud Photos API. The download is done by icloudpd

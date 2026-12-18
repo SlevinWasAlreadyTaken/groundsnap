@@ -1,18 +1,26 @@
-# GroundSnap with Docker Compose: the base deployment.
+# GroundSnap with Docker Compose: the reference deployment.
 # From the repository root: `docker compose up -d --build` (compose.yaml there includes this file).
+#
+# Configuration: config/groundsnap.yaml (copy config/groundsnap.example.yaml).
+# Secrets: files in secrets/ (Compose secrets, mounted under /run/secrets) or variables in .env.
+# The YAML refers to them with { valueFrom: { file: /run/secrets/NAME } } or { valueFrom: { env: NAME } }.
 services:
   hub:
     build:
       context: ../..
       dockerfile: deploy/Dockerfile
     image: groundsnap:local
-    env_file: ../../.env
+    env_file:
+      - path: ../../.env
+        required: false
+    secrets:
+      - owner_password
     ports:
       - "127.0.0.1:8080:8080"        # local only; expose through a reverse proxy or tunnel
-      - "127.0.0.1:8090:8090"        # tailnet listener (TAILNET_PORT=8090): for `tailscale serve` only
+      - "127.0.0.1:8090:8090"        # network listener (Server spec.network): only for its front (tailscale serve, WireGuard proxy)
     volumes:
-      - ../../config:/config:ro
-      - hub-data:/data
+      - ../../config/groundsnap.yaml:/config/groundsnap.yaml:ro
+      - hub-data:/app/data
       # Photos downloaded by icloudpd, read-only (icloud-photos plugin, directory "/photos").
       - icloud-photos:/photos:ro
     restart: unless-stopped
@@ -36,6 +44,10 @@ services:
       - icloud-photos:/data
       - icloudpd-session:/config
     restart: unless-stopped
+
+secrets:
+  owner_password:
+    file: ../../secrets/owner_password   # one line, 12+ characters; secrets/ is gitignored
 
 volumes:
   hub-data:

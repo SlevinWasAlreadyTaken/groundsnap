@@ -1,0 +1,112 @@
+# yaml-language-server: $schema=./groundsnap.schema.json
+#
+# GroundSnap configuration. Copy to config/groundsnap.yaml (gitignored), or split it into several
+# files in a directory and point GROUNDSNAP_CONFIG at the directory.
+# Secrets are never written here: { valueFrom: { env: NAME } } or { valueFrom: { file: PATH } }.
+# Check it without starting the server: npm run config:check -- config/groundsnap.yaml
+apiVersion: groundsnap.dev/v1alpha1
+kind: Server
+metadata:
+  name: groundsnap
+spec:
+  publicUrl: http://localhost:8080        # behind a tunnel: its https address
+  port: 8080
+  # trustProxy: loopback                  # behind a reverse proxy or tunnel on the same machine
+  database:
+    path: data/hub.sqlite                 # relative to the working directory (/app in the image)
+  calendarSyncMinutes: 15
+  owner:
+    password:
+      valueFrom: { file: /run/secrets/owner_password }   # Compose secret; or { env: OWNER_PASSWORD }
+  plugins:
+    - ./plugins/icloud-photos/index.ts    # external plugins, by path
+  # Private access for devices that cannot hold a token (docs/setup/network-access.md).
+  # network:
+  #   listener: { port: 8090 }
+  #   identity:
+  #     tailscale: {}
+  #     # or:
+  #     # wireguard:
+  #     #   clientAddress: forwarded       # behind the TLS proxy on the WireGuard interface
+  #     #   peers:
+  #     #     - { name: iphone, address: 10.8.0.2 }
+---
+apiVersion: groundsnap.dev/v1alpha1
+kind: Calendar
+metadata:
+  name: proton
+spec:
+  label: Proton
+  color: "#6d4aff"
+  ics:
+    url:
+      valueFrom: { env: PROTON_ICS_URL }
+---
+apiVersion: groundsnap.dev/v1alpha1
+kind: Calendar
+metadata:
+  name: google
+spec:
+  label: Google
+  color: "#1a73e8"
+  plugin: google-calendar
+  webhookSecret:
+    valueFrom: { env: GOOGLE_CALENDAR_WEBHOOK_SECRET }
+  options:
+    clientId: { valueFrom: { env: GOOGLE_CLIENT_ID } }
+    clientSecret: { valueFrom: { env: GOOGLE_CLIENT_SECRET } }
+    calendarId: primary
+---
+apiVersion: groundsnap.dev/v1alpha1
+kind: Feed
+metadata:
+  name: prod
+spec:
+  label: Production
+  plugin: alertmanager
+  webhookSecret:
+    valueFrom: { env: ALERTMANAGER_WEBHOOK_SECRET }
+  options:
+    url: http://alertmanager:9093
+---
+apiVersion: groundsnap.dev/v1alpha1
+kind: Feed
+metadata:
+  name: youtube
+spec:
+  label: YouTube
+  plugin: youtube
+  options:
+    channels: [UCxxxxxxxxxxxxxxxxxxxxxx]
+    perChannel: 5
+---
+apiVersion: groundsnap.dev/v1alpha1
+kind: Feed
+metadata:
+  name: anime
+spec:
+  label: Anime
+  plugin: anilist
+  options:
+    user: your-anilist-name
+---
+apiVersion: groundsnap.dev/v1alpha1
+kind: Feed
+metadata:
+  name: spotify
+spec:
+  label: Spotify
+  plugin: spotify
+  options:
+    clientId: { valueFrom: { env: SPOTIFY_CLIENT_ID } }
+    clientSecret: { valueFrom: { env: SPOTIFY_CLIENT_SECRET } }
+---
+apiVersion: groundsnap.dev/v1alpha1
+kind: Feed
+metadata:
+  name: photos
+spec:
+  label: Photos
+  plugin: icloud-photos
+  options:
+    directory: /photos

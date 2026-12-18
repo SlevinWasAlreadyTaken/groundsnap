@@ -15,6 +15,7 @@ Status: `proposed`, `accepted` or `superseded`.
 | 0008 | [Calendar plugins, and pushes that trigger a resync](0008-calendar-plugins-and-resync.md) | accepted |
 | 0009 | [iCloud Photos as an external plugin, fed by icloudpd](0009-icloud-photos-external-plugin.md) | accepted |
 | 0010 | [Monorepo packages, contract tests, Compose first, k3s and Kind](0010-monorepo-and-deployments.md) | accepted |
-| 0011 | [Tailnet identity for devices that cannot hold a secret; no public photo links](0011-tailnet-identity.md) | accepted |
+| 0011 | [Tailnet identity for devices that cannot hold a secret; no public photo links](0011-tailnet-identity.md) | accepted, generalized by 0012 |
+| 0012 | [Network identity adapters (Tailscale, WireGuard); declarative YAML configuration; Helm](0012-network-identity-and-yaml-config.md) | accepted |
 
 Still open (see the spec): licence and business model, hosting for individuals, widget spec format, companion app stack, connector contract format (OpenAPI / JSON Schema).

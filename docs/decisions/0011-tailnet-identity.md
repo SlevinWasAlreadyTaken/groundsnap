@@ -1,6 +1,6 @@
 # 0011 — Tailnet identity for devices that cannot hold a secret; no public photo links
 
-Status: accepted (2026-12-18). Replaces the signed public photo links of 0009.
+Status: accepted (2026-12-18). Replaces the signed public photo links of 0009. Points 3 to 5 generalized by [0012](0012-network-identity-and-yaml-config.md): Tailscale is one of two network identity adapters.
 
 ## Decision
 

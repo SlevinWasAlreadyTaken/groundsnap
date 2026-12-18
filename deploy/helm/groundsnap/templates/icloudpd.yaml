@@ -1,17 +1,22 @@
+{{- if .Values.icloudpd.enabled }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: icloud-photos
+  name: {{ include "groundsnap.name" . }}-icloud-photos
+  labels:
+    {{- include "groundsnap.labels" . | nindent 4 }}
 spec:
   accessModes: ["ReadWriteOnce"]
   resources:
     requests:
-      storage: 50Gi
+      storage: {{ .Values.icloudpd.photosSize }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: icloudpd-session
+  name: {{ include "groundsnap.name" . }}-icloudpd-session
+  labels:
+    {{- include "groundsnap.labels" . | nindent 4 }}
 spec:
   accessModes: ["ReadWriteOnce"]
   resources:
@@ -21,9 +26,9 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: icloudpd
+  name: {{ include "groundsnap.name" . }}-icloudpd
   labels:
-    app.kubernetes.io/name: icloudpd
+    {{- include "groundsnap.labels" . | nindent 4 }}
 spec:
   replicas: 1
   strategy:
@@ -31,14 +36,16 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: icloudpd
+      app.kubernetes.io/instance: {{ .Release.Name }}
   template:
     metadata:
       labels:
         app.kubernetes.io/name: icloudpd
+        app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       containers:
         - name: icloudpd
-          image: icloudpd/icloudpd:latest
+          image: {{ .Values.icloudpd.image }}
           command: ["sh", "-c"]
           args:
             - >-
@@ -51,14 +58,10 @@ spec:
             - name: ICLOUD_USERNAME
               valueFrom:
                 secretKeyRef:
-                  name: groundsnap-env
-                  key: ICLOUD_USERNAME
+                  name: {{ .Values.secrets.mountSecret }}
+                  key: {{ .Values.icloudpd.usernameKey }}
             - name: TZ
-              valueFrom:
-                secretKeyRef:
-                  name: groundsnap-env
-                  key: TZ
-                  optional: true
+              value: {{ .Values.icloudpd.timezone | quote }}
           ports:
             - name: webui
               containerPort: 8080   # no login: reach it only with kubectl port-forward
@@ -70,7 +73,8 @@ spec:
       volumes:
         - name: photos
           persistentVolumeClaim:
-            claimName: icloud-photos
+            claimName: {{ include "groundsnap.name" . }}-icloud-photos
         - name: session
           persistentVolumeClaim:
-            claimName: icloudpd-session
+            claimName: {{ include "groundsnap.name" . }}-icloudpd-session
+{{- end }}

@@ -82,8 +82,10 @@ export interface AdminView {
   audit: AuditEntry[];
   feeds?: FeedRow[];
   newDeviceToken?: { label: string; token: string };
-  /** A form error to show, e.g. a bad Tailscale login. */
+  /** A form error to show, e.g. an unknown device id. */
   error?: string;
+  /** The network identity adapter, when the network listener is on. */
+  network?: { label: string; idLabel: string; knownIds?: string[] };
 }
 
 export interface FeedRow {
@@ -118,7 +120,7 @@ export function adminPage(v: AdminView, allScopes: readonly Scope[]): string {
     ? `<table><tr><th>Device</th><th>Scopes</th><th>Last used</th><th></th></tr>${v.devices
         .map(
           (d) => `<tr class="${d.revokedAt ? "revoked" : ""}"><td>${esc(d.label)}${
-            d.kind === "tailnet" ? `<br><span class="muted">Tailscale: ${esc(d.subject ?? "")}</span>` : ""
+            d.kind === "network" ? `<br><span class="muted">Network: ${esc(d.subject ?? "")}</span>` : ""
           }</td><td>${esc(d.scopes.join(" "))}</td><td>${when(
             d.lastUsedAt,
           )}</td><td>${
@@ -161,7 +163,7 @@ export function adminPage(v: AdminView, allScopes: readonly Scope[]): string {
         })
         .join("")}</table>
 <form method="post" action="/admin/feeds/sync" style="margin-top:12px"><button class="secondary">Sync all now</button></form>`
-    : `<p class="muted">Nothing configured yet. Add calendars under "sources" and feeds under "feeds" in config/sources.json (see docs/setup/).</p>`;
+    : `<p class="muted">Nothing configured yet. Add Calendar and Feed objects to the configuration (see docs/configuration.md and docs/setup/).</p>`;
 
   return layout(
     "Admin",
@@ -180,14 +182,22 @@ ${fresh}
   ${scopeBoxes(allScopes, false).replace('value="widgets:read"', 'value="widgets:read" checked')}
   <div class="row"><button type="submit">Create token</button></div>
 </form>
-<form method="post" action="/admin/tailnet-devices" style="margin-top:16px">
-  <h3>Allow a Tailscale user (no token)</h3>
-  <p class="muted">Requests that reach GroundSnap through Tailscale Serve on the tailnet port are identified by the user's Tailscale login. Use this for widgets that cannot hold a secret.</p>
+${
+  v.network
+    ? `<form method="post" action="/admin/network-devices" style="margin-top:16px">
+  <h3>Allow a ${esc(v.network.label)} device (no token)</h3>
+  <p class="muted">Requests on the network listener are identified by ${esc(v.network.label)}. Use this for widgets that cannot hold a secret.</p>
   <label>Device name<input type="text" name="label" placeholder="iPhone widgets" maxlength="80" required></label>
-  <label>Tailscale login<input type="text" name="login" placeholder="you@example.com" maxlength="200" required></label>
+  <label>${esc(v.network.idLabel)}${
+    v.network.knownIds
+      ? `<select name="device" required>${v.network.knownIds.map((id) => `<option value="${esc(id)}">${esc(id)}</option>`).join("")}</select>`
+      : `<input type="text" name="device" placeholder="you@example.com" maxlength="200" required>`
+  }</label>
   ${scopeBoxes(allScopes, false).replace('value="widgets:read"', 'value="widgets:read" checked').replace('value="media:read"', 'value="media:read" checked')}
   <div class="row"><button type="submit">Allow</button></div>
-</form></div>
+</form>`
+    : ""
+}</form></div>
 <h2>Recent calls</h2><div class="card">${audit}</div>`,
   );
 }

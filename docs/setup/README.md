@@ -8,12 +8,12 @@ Step-by-step guides, one per connector. Each says where to click, what to copy, 
 
 ## 1. The server
 
-1. Copy the examples: `cp .env.example .env` and `cp config/sources.example.json config/sources.json`.
-2. In `.env`, set `OWNER_PASSWORD` (12+ characters). You sign in to `/admin` and approve apps with it.
-3. Start it: `docker compose up --build` (or `npm install && npm run dev`).
+1. Copy the examples: `cp .env.example .env` and `cp config/groundsnap.example.yaml config/groundsnap.yaml`.
+2. Write the owner password (12+ characters) to `secrets/owner_password`. You sign in to `/admin` and approve apps with it.
+3. Start it: `docker compose up -d --build` (or `npm install && npm run dev`).
 4. Open `http://localhost:8080/admin` and sign in.
 
-Everything secret (calendar links, client secrets, webhook secrets) goes in `.env`, and `config/sources.json` refers to it as `"env:NAME"`. Both files stay out of git.
+Everything secret (calendar links, client secrets, webhook secrets) goes in `.env` or in a file under `secrets/`, and `config/groundsnap.yaml` refers to it with `valueFrom` ([configuration.md](../configuration.md)). `.env`, `secrets/` and `config/groundsnap.yaml` stay out of git.
 
 ## 2. Make it reachable over https (for Claude, phones and push)
 
@@ -22,11 +22,11 @@ Claude, a phone away from home, and services that push (Google, Alertmanager on 
 - **Tailscale Funnel**: <https://tailscale.com/kb/1223/funnel>
 - **Cloudflare Tunnel**: <https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/>
 
-Then in `.env`: `PUBLIC_URL=https://your-tunnel-address` and `TRUST_PROXY=loopback` (the tunnel client runs on the same machine).
+Then in the Server object: `publicUrl: https://your-tunnel-address` and `trustProxy: loopback` (the tunnel client runs on the same machine).
 
 Without a tunnel everything still works on your own network; only push updates and remote clients don't.
 
-**Private access for your own devices (no public address):** Tailscale, with GroundSnap's tailnet listener: [tailscale.md](tailscale.md). Devices you allow are identified by their Tailscale login, so widgets need no token.
+**Private access for your own devices (no public address):** Tailscale or WireGuard, with GroundSnap's network listener: [network-access.md](network-access.md). Devices you allow are identified by the network, so widgets need no token.
 
 ## 3. Sources: where data comes from
 
@@ -37,7 +37,7 @@ Without a tunnel everything still works on your own network; only push updates a
 | Proton Calendar | Your Proton calendar | 2 min | [proton-calendar.md](proton-calendar.md) |
 | Prometheus Alertmanager | Alerts firing now, by push or pull | 10 min | [alertmanager.md](alertmanager.md) |
 | YouTube, AniList, Spotify | Videos, anime episodes, music | 2–10 min | [media.md](media.md) |
-| Tailscale (access, not a source) | Your phone and widgets reach GroundSnap privately, identified by Tailscale | 10 min | [tailscale.md](tailscale.md) |
+| Tailscale or WireGuard (access, not a source) | Your phone and widgets reach GroundSnap privately, identified by the network | 10–30 min | [network-access.md](network-access.md) |
 | iCloud Photos (external plugin) | Photos taken on this day in earlier years | 20 min, plus the first download | [icloud-photos.md](icloud-photos.md) |
 
 ## Writing or updating a guide
