@@ -12,9 +12,9 @@ plugins/
 deploy/
   Dockerfile                               the server image (build from the repository root)
   compose/compose.yaml                     Docker Compose deployment (compose.yaml at the root includes it)
-  k8s/                                     Kustomize: base, components/icloud-photos, overlays/k3s, overlays/kind
-  ci/smoke.sh                              smoke test run against a deployed server
-config/                                    sources.example.json (copy to sources.json, gitignored)
+  helm/groundsnap/                         Helm chart; helm/examples/k3s.yaml: values for k3s
+  ci/                                      smoke.sh, CI config (config/), Kind values (helm-values.yaml)
+config/                                    groundsnap.example.yaml (copy to groundsnap.yaml, gitignored), groundsnap.schema.json
 docs/                                      spec, architecture, decisions, setup and deploy guides
 .github/workflows/                         ci.yml, image.yml
 ```
@@ -33,7 +33,9 @@ Run from the repository root.
 | `npm run test:contract` | The plugin contract suite only |
 | `npx vitest run plugins/youtube` | Tests of one plugin |
 | `npm run build` | Compiles each package to its `dist/` (needed only for production) |
-| `npm run dev` | Runs the server from source, with reload. Needs `.env` and `config/sources.json` |
+| `npm run dev` | Runs the server from source, with reload. Needs `config/groundsnap.yaml` and the secrets it refers to |
+| `npm run config:check -- <path>` | Validates a configuration and resolves its secrets, without starting the server |
+| `npm run config:schema` | Regenerates `config/groundsnap.schema.json` (a test fails if it is out of date) |
 | `npm start` | Runs the built server (`npm run build` first) |
 | `docker compose up -d --build` | Builds the image and runs the server (see [deploy/compose.md](deploy/compose.md)) |
 
@@ -56,7 +58,7 @@ Each package exports its TypeScript sources under the `groundsnap-source` condit
 1. Create `plugins/<id>/` with `package.json` (`@groundsnap/plugin-<id>`, dependencies `@groundsnap/core`, `@groundsnap/plugin-api`), `index.ts` exporting the plugin as default, `fixtures/` with recorded responses.
 2. Add `plugins/<id>/contract.test.ts` calling `pluginContract(plugin, spec)` with at least one case. Answer every request with `fakeFetch` from fixtures.
 3. Add the folder to `workspaces` in the root `package.json`, before `packages/server`.
-4. Built in: add it to the server's dependencies and to `BUILTIN_PLUGINS` in `packages/server/src/plugins/host.ts`. External: list its path under `plugins` in `config/sources.json`.
+4. Built in: add it to the server's dependencies and to `BUILTIN_PLUGINS` in `packages/server/src/plugins/host.ts`. External: list its path in the Server's `spec.plugins`.
 5. Write its setup guide in `docs/setup/`.
 
 The contract and its options are described in [plugins.md](plugins.md).
@@ -84,9 +86,9 @@ The kit also exports `fakeFetch`, `testContext`, `MemoryPluginStore` and `Memory
 |---|---|
 | Typecheck and unit tests | `npm ci`, `npm run typecheck`, unit tests, `npm run build` |
 | Plugin contracts | `npm run test:contract` |
-| Docker Compose smoke test | builds the image, `docker compose up --wait` with `deploy/k8s/overlays/kind/sources.json`, then `deploy/ci/smoke.sh` |
-| Kubernetes (Kind) deployment test | builds the image, creates a Kind cluster, loads the image, checks that the k3s overlay renders, applies `deploy/k8s/overlays/kind`, waits for the rollout, runs `deploy/ci/smoke.sh` through a port-forward |
+| Docker Compose smoke test | builds the image, `docker compose up --wait` with `deploy/ci/config/` and a secret file, then `deploy/ci/smoke.sh` on both listeners |
+| Helm chart on Kubernetes (Kind) | lints and renders the chart (with the k3s example; refuses a config without a Server), builds the image, creates a Kind cluster, creates the Secret, `helm install` with `deploy/ci/helm-values.yaml`, runs `deploy/ci/smoke.sh` on both Services through port-forwards |
 
 `.github/workflows/image.yml` publishes `ghcr.io/slevinwasalreadytaken/groundsnap` on pushes to `main` (tag `main`), on `v*` tags, and with a `sha-<commit>` tag.
 
-The smoke test checks `/health`, that `/widgets` refuses a request without a token, the OAuth resource metadata, and that the external `icloud-photos` plugin is loaded.
+The smoke test checks `/health`, that `/widgets` refuses a request without a token, the OAuth resource metadata, that the external `icloud-photos` plugin is loaded and its photos need authorization, and, on the network listener, that a known device is refused until the owner allows it.

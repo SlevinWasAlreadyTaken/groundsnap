@@ -54,9 +54,9 @@ export class InMemoryAuthStore implements AuthStore {
     for (const t of this.tokens.values()) if (t.clientId === clientId && !t.revokedAt) t.revokedAt = at;
   }
   async listDeviceTokens() {
-    return [...this.tokens.values()].filter((t) => t.kind === "device" || t.kind === "tailnet").reverse();
+    return [...this.tokens.values()].filter((t) => t.kind === "device" || t.kind === "network").reverse();
   }
-  async findTailnetGrant(subject: string) {
-    return [...this.tokens.values()].find((t) => t.kind === "tailnet" && t.subject === subject && !t.revokedAt);
+  async findNetworkGrant(subject: string) {
+    return [...this.tokens.values()].find((t) => t.kind === "network" && t.subject === subject && !t.revokedAt);
   }
 }

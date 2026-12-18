@@ -294,29 +294,28 @@ export class GroundSnapOAuthProvider implements OAuthServerProvider {
   }
 
   /**
-   * Allows a device on the owner's tailnet, identified by the Tailscale login that Tailscale Serve
-   * puts in Tailscale-User-Login. No secret is issued: requests are trusted only on the tailnet
-   * listener (TAILNET_PORT), where Tailscale Serve is the only caller.
+   * Allows a device identified by the private network (see auth/network-identity.ts). `subject` is
+   * "<adapter>:<device id>", already normalized by the adapter. No secret is issued: the grant only
+   * applies on the network listener.
    */
-  async createTailnetGrant(label: string, login: string, scopes: Iterable<string>): Promise<TokenRecord> {
+  async createNetworkGrant(label: string, subject: string, scopes: Iterable<string>): Promise<TokenRecord> {
     const granted = normalizeScopes(scopes);
-    if (granted.length === 0) throw new Error("A tailnet device needs at least one scope");
-    const subject = normalizeTailnetLogin(login);
-    if (!subject) throw new Error("Enter the Tailscale login, e.g. you@example.com or you@github");
-    if (await this.store.findTailnetGrant(subject)) throw new Error("This Tailscale login is already allowed: revoke it first");
+    if (granted.length === 0) throw new Error("A network device needs at least one scope");
+    if (!/^[a-z]+:.+$/.test(subject)) throw new Error("Invalid device id");
+    if (await this.store.findNetworkGrant(subject)) throw new Error("This device is already allowed: revoke it first");
     const id = newId(8);
     const record: TokenRecord = {
-      // Random and never shown: a tailnet grant has no token to present.
+      // Random and never shown: a network grant has no token to present.
       hash: sha256(newToken("gs_dt")),
-      kind: "tailnet",
-      clientId: `tailnet:${id}`,
+      kind: "network",
+      clientId: `network:${id}`,
       scopes: granted,
       resource: this.options.resource,
       familyId: id,
       createdAt: this.clock.now(),
       expiresAt: null,
       revokedAt: null,
-      label: label.trim().slice(0, 80) || "Tailscale device",
+      label: label.trim().slice(0, 80) || "Network device",
       lastUsedAt: null,
       subject,
     };
@@ -324,11 +323,9 @@ export class GroundSnapOAuthProvider implements OAuthServerProvider {
     return record;
   }
 
-  /** The grant for a Tailscale login, if the owner allowed it and has not revoked it. Records its use. */
-  async verifyTailnetLogin(login: string): Promise<TokenRecord | undefined> {
-    const subject = normalizeTailnetLogin(login);
-    if (!subject) return undefined;
-    const record = await this.store.findTailnetGrant(subject);
+  /** The grant for a subject, if the owner allowed it and has not revoked it. Records its use. */
+  async verifyNetworkSubject(subject: string): Promise<TokenRecord | undefined> {
+    const record = await this.store.findNetworkGrant(subject);
     if (!record) return undefined;
     await this.store.touchToken(record.hash, this.clock.now());
     return record;
@@ -401,8 +398,3 @@ export class GroundSnapOAuthProvider implements OAuthServerProvider {
   }
 }
 
-/** Tailscale logins compare case-insensitively; anything that is not a plain login is refused. */
-export function normalizeTailnetLogin(login: string): string | undefined {
-  const value = login.trim().toLowerCase();
-  return /^[^\s@]+@[^\s@]+$/.test(value) && value.length <= 200 ? value : undefined;
-}

@@ -5,11 +5,18 @@ Alerts firing now, for widgets, screens and AI agents (scope `ops:read`). Use pu
 ## Push (alerts within seconds)
 
 1. Make a secret: `openssl rand -hex 32`. Put it in GroundSnap's `.env` as `ALERTMANAGER_WEBHOOK_SECRET`, and in a file Alertmanager can read, e.g. `/etc/alertmanager/groundsnap-secret`.
-2. In `config/sources.json`, under `feeds`:
+2. In `config/groundsnap.yaml`, add:
 
-   ```json
-   { "id": "prod", "label": "Production", "plugin": "alertmanager",
-     "webhookSecret": "env:ALERTMANAGER_WEBHOOK_SECRET", "options": {} }
+   ```yaml
+   ---
+   apiVersion: groundsnap.dev/v1alpha1
+   kind: Feed
+   metadata:
+     name: prod
+   spec:
+     label: Production
+     plugin: alertmanager
+     webhookSecret: { valueFrom: { env: ALERTMANAGER_WEBHOOK_SECRET } }
    ```
 
 3. In `alertmanager.yml`, add a receiver and route alerts to it (`continue: true` keeps your existing routes):

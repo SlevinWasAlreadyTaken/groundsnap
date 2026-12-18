@@ -3,7 +3,7 @@
  * and, optionally, widgets that show it and an account-connection flow.
  *
  * Built-in plugins live in plugins/<id>/ (workspace packages). External plugins are ES modules whose default export
- * is a GroundSnapPlugin, listed under "plugins" in config/sources.json. A plugin runs inside the
+ * is a GroundSnapPlugin, listed in the Server's spec.plugins (config/groundsnap.yaml). A plugin runs inside the
  * server with its rights: only install plugins whose code you trust. See docs/plugins.md.
  */
 import type { Router, RequestHandler } from "express";

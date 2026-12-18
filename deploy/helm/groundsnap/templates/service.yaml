@@ -1,0 +1,33 @@
+{{- $networkPort := include "groundsnap.networkPort" . }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "groundsnap.name" . }}
+  labels:
+    {{- include "groundsnap.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "groundsnap.selector" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+---
+{{- if $networkPort }}
+# The network listener, in its own ClusterIP Service: only the private network's front (Tailscale
+# operator, WireGuard proxy) may route to it. Never expose it through an Ingress.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "groundsnap.name" . }}-network
+  labels:
+    {{- include "groundsnap.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "groundsnap.selector" . | nindent 4 }}
+  ports:
+    - name: network
+      port: {{ $networkPort }}
+      targetPort: network
+{{- end }}

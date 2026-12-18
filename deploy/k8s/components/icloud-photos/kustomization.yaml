@@ -1,8 +1,0 @@
-# Optional: icloudpd next to the hub, and its photo folder mounted read-only at /photos in the hub.
-# Single node only: both pods use the same ReadWriteOnce volume.
-apiVersion: kustomize.config.k8s.io/v1alpha1
-kind: Component
-resources:
-  - icloudpd.yaml
-patches:
-  - path: hub-photos-patch.yaml

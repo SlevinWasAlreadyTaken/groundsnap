@@ -5,7 +5,7 @@
  * your account once from GroundSnap's admin page ("Connect" next to the Spotify feed). GroundSnap
  * keeps the refresh token on your server; Spotify never sees GroundSnap's own clients.
  *
- * In the Spotify app settings, add this redirect URI:  <PUBLIC_URL>/plugins/<feed id>/callback
+ * In the Spotify app settings, add this redirect URI:  <publicUrl>/plugins/<feed id>/callback
  * Spotify only accepts https redirect URIs, or loopback ones written with an IP address
  * (http://127.0.0.1:8080/...), not "localhost". Check Spotify's current rules for development-mode
  * apps (how many users, whether they must be added in the dashboard) when you create the app.

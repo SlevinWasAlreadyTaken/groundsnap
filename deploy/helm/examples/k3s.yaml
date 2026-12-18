@@ -1,0 +1,43 @@
+# Values for a single-node k3s server (docs/deploy/k3s.md):
+#   helm upgrade --install groundsnap deploy/helm/groundsnap -n groundsnap -f deploy/helm/examples/k3s.yaml
+imagePullSecrets:
+  - name: ghcr
+ingress:
+  enabled: true
+  host: groundsnap.example.com
+  tls:
+    - secretName: groundsnap-tls
+      hosts: [groundsnap.example.com]
+icloudpd:
+  enabled: true
+config:
+  - apiVersion: groundsnap.dev/v1alpha1
+    kind: Server
+    metadata:
+      name: groundsnap
+    spec:
+      publicUrl: https://groundsnap.example.com
+      trustProxy: 1
+      owner:
+        password:
+          valueFrom: { file: /run/secrets/groundsnap/owner_password }
+      plugins:
+        - ./plugins/icloud-photos/index.ts
+  - apiVersion: groundsnap.dev/v1alpha1
+    kind: Calendar
+    metadata:
+      name: proton
+    spec:
+      label: Proton
+      ics:
+        url:
+          valueFrom: { file: /run/secrets/groundsnap/proton_ics_url }
+  - apiVersion: groundsnap.dev/v1alpha1
+    kind: Feed
+    metadata:
+      name: photos
+    spec:
+      label: Photos
+      plugin: icloud-photos
+      options:
+        directory: /photos

@@ -10,7 +10,7 @@ Two ways in. Pick one per calendar.
 
 ## Recommended: the Calendar API
 
-What you will have at the end: a client id and secret in `.env`, one entry in `config/sources.json`, and a **Connect** done from the admin page.
+What you will have at the end: a client id and secret in `.env`, one `Calendar` object in `config/groundsnap.yaml`, and a **Connect** done from the admin page.
 
 ### 1. Create a Google Cloud project
 
@@ -41,8 +41,8 @@ State now: Google knows the app and the one read-only permission it will ask for
 
 1. **Clients** → **Create client**: <https://console.cloud.google.com/auth/clients/create>
 2. **Application type**: Web application. Name: `GroundSnap`.
-3. **Authorized redirect URIs** → **Add URI**: `<PUBLIC_URL>/plugins/google/callback`
-   e.g. `https://home.example.net/plugins/google/callback`. Here `google` is the `id` you will give the source in step 5; if you choose another id, use it here too. For a test on your own machine, `http://localhost:8080/plugins/google/callback` also works.
+3. **Authorized redirect URIs** → **Add URI**: `<publicUrl>/plugins/google/callback`
+   e.g. `https://home.example.net/plugins/google/callback`. Here `google` is the `metadata.name` you will give the calendar in step 5; if you choose another id, use it here too. For a test on your own machine, `http://localhost:8080/plugins/google/callback` also works.
 4. **Create**. Copy the **Client ID** and **Client secret** (the secret is shown once; you can add a new one later from the client's page).
 
 ### 5. Tell GroundSnap
@@ -56,16 +56,27 @@ GOOGLE_CLIENT_SECRET=GOCSPX-...
 GOOGLE_CALENDAR_WEBHOOK_SECRET=   # e.g. the output of: openssl rand -hex 32
 ```
 
-In `config/sources.json`, under `sources` (next to any iCal calendars):
+In `config/groundsnap.yaml`, add:
 
-```json
-{ "id": "google", "label": "Google", "plugin": "google-calendar", "color": "#1a73e8",
-  "webhookSecret": "env:GOOGLE_CALENDAR_WEBHOOK_SECRET",
-  "options": { "clientId": "env:GOOGLE_CLIENT_ID", "clientSecret": "env:GOOGLE_CLIENT_SECRET" } }
+```yaml
+---
+apiVersion: groundsnap.dev/v1alpha1
+kind: Calendar
+metadata:
+  name: google
+spec:
+  label: Google
+  color: "#1a73e8"
+  plugin: google-calendar
+  webhookSecret: { valueFrom: { env: GOOGLE_CALENDAR_WEBHOOK_SECRET } }
+  options:
+    clientId: { valueFrom: { env: GOOGLE_CLIENT_ID } }
+    clientSecret: { valueFrom: { env: GOOGLE_CLIENT_SECRET } }
 ```
 
-- `calendarId` (option) picks another calendar than your main one: find it in Google Calendar, **Settings** → the calendar → **Integrate calendar** → **Calendar ID**. One source per calendar; each one needs its own Connect.
-- Leave out `webhookSecret` for pull only (every sync, 15 minutes by default, `SYNC_INTERVAL_MINUTES`).
+- `options.calendarId` picks another calendar than your main one: find it in Google Calendar, **Settings** → the calendar → **Integrate calendar** → **Calendar ID**. One `Calendar` per calendar; each one needs its own Connect.
+- Leave out `webhookSecret` for pull only (every sync, 15 minutes by default, Server `spec.calendarSyncMinutes`).
+- Secrets can also be files: `{ valueFrom: { file: /run/secrets/google_client_secret } }` ([configuration.md](../configuration.md#secrets)).
 
 Restart GroundSnap.
 
@@ -83,7 +94,7 @@ Restart GroundSnap.
 - **Last sync**: a time, and *ok*. Click **Sync all now** if you don't want to wait.
 - One of:
   - *Push on until …*: Google will call GroundSnap when the calendar changes. Change an event in Google Calendar: GroundSnap has it within seconds (the audit log shows a `webhook` line).
-  - *Pull only: Google push needs an https PUBLIC_URL*: see [README.md](README.md#2-make-it-reachable-over-https-for-claude-phones-and-push).
+  - *Pull only: Google push needs an https publicUrl* (the Server's `spec.publicUrl` starts with `http://`): see [README.md](README.md#2-make-it-reachable-over-https-for-claude-phones-and-push).
   - *Push failed, pull still works: …*: the message says why. The address must be https with a valid certificate and reachable from the internet.
 
 GroundSnap renews the push channel a day before Google closes it (about a week), at a normal sync.
@@ -101,10 +112,19 @@ Reference: Google's guide to push notifications, <https://developers.google.com/
 2. On the left, under **Settings for my calendars**, click the calendar, then **Integrate calendar**.
 3. Copy **Secret address in iCal format** (it ends in `basic.ics`). Treat it like a password: anyone with it can read the calendar. **Reset** on the same page invalidates it.
 4. In `.env`: `GMAIL_1_ICS_URL=https://calendar.google.com/calendar/ical/.../basic.ics`
-5. In `config/sources.json`, under `sources`:
+5. In `config/groundsnap.yaml`, add:
 
-   ```json
-   { "id": "gmail-perso", "label": "Gmail (personal)", "kind": "ics", "url": "env:GMAIL_1_ICS_URL", "color": "#1a73e8" }
+   ```yaml
+   ---
+   apiVersion: groundsnap.dev/v1alpha1
+   kind: Calendar
+   metadata:
+     name: gmail-perso
+   spec:
+     label: Gmail (personal)
+     color: "#1a73e8"
+     ics:
+       url: { valueFrom: { env: GMAIL_1_ICS_URL } }
    ```
 
 **Done when** the row on `/admin` shows a last sync time and *ok*.

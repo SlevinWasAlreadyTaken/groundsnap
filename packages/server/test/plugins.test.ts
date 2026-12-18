@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import { InMemoryAuditLog, InMemoryEventRepository } from "../src/adapters/storage/memory.js";
 import { InMemoryFeedRepository } from "../src/adapters/storage/feeds.js";
 import { InMemoryPluginStore } from "../src/adapters/storage/plugin-store.js";
-import { resolveSecrets } from "../src/config.js";
 import { CalendarService } from "@groundsnap/core";
 import { FeedService } from "@groundsnap/core";
 import { WidgetRegistry } from "@groundsnap/core";
@@ -150,17 +149,6 @@ describe("plugin host", () => {
 
     const bad = new URL("./fixtures/plugin-old-api.mjs", import.meta.url).pathname;
     await expect(loadPlugins([bad])).rejects.toThrow(/plugin API 0/);
-  });
-
-  it("resolves env: secrets anywhere in options", () => {
-    const env = { A: "alpha", B: "beta" };
-    expect(resolveSecrets({ x: "env:A", list: ["env:B", "plain"], n: 3, deep: { y: "env:A" } }, env)).toEqual({
-      x: "alpha",
-      list: ["beta", "plain"],
-      n: 3,
-      deep: { y: "alpha" },
-    });
-    expect(() => resolveSecrets({ x: "env:MISSING" }, env)).toThrow(/MISSING is not set/);
   });
 });
 

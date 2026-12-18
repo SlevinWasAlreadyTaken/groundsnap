@@ -16,7 +16,10 @@ import { systemClock } from "@groundsnap/core";
 import { SyncService } from "@groundsnap/core";
 import { AgendaTodayWidget, WidgetRegistry } from "@groundsnap/core";
 import { createApp, makeConsentRenderer } from "./interfaces/http/app.js";
-import { markTailnet } from "./interfaces/http/bearer.js";
+import { markNetwork } from "./interfaces/http/bearer.js";
+import type { NetworkIdentity } from "./auth/network-identity.js";
+import { TailscaleIdentity } from "./adapters/network/tailscale.js";
+import { WireGuardIdentity } from "./adapters/network/wireguard.js";
 import { buildFeeds, loadPlugins } from "./plugins/host.js";
 
 const config = loadConfig();
@@ -71,6 +74,12 @@ await runFeedSync();
 setInterval(() => void runSync(), config.syncIntervalMinutes * 60_000);
 setInterval(() => void runFeedSync(), 60_000);
 
+const network: NetworkIdentity | undefined = config.network
+  ? config.network.identity.kind === "wireguard"
+    ? new WireGuardIdentity(config.network.identity)
+    : new TailscaleIdentity()
+  : undefined;
+
 const app = createApp({
   calendar,
   feeds,
@@ -90,12 +99,13 @@ const app = createApp({
   sessions,
   publicUrl: config.publicUrl,
   ...(config.trustProxy !== undefined ? { trustProxy: config.trustProxy } : {}),
+  ...(network ? { network } : {}),
 });
 createServer(app).listen(config.port, () => console.log(`listening on :${config.port} as ${config.publicUrl.origin}`));
-if (config.tailnetPort !== undefined) {
-  // Tailscale Serve only: requests here may be identified by their Tailscale login (see bearer.ts).
+if (network && config.network) {
+  // Reached only through the private network's front; there, the adapter identifies devices.
   createServer((req, res) => {
-    markTailnet(req);
+    markNetwork(req);
     app(req, res);
-  }).listen(config.tailnetPort, () => console.log(`tailnet listener on :${config.tailnetPort} (for Tailscale Serve only)`));
+  }).listen(config.network.port, () => console.log(`network listener on :${config.network!.port} (${network.label} only)`));
 }

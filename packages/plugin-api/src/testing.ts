@@ -117,7 +117,7 @@ export function testContext(opts: { now?: string; fetch?: typeof fetch; store?: 
 
 export interface ContractCase {
   name: string;
-  /** Options as written in config/sources.json (env: values already resolved). */
+  /** Options as written in the Feed or Calendar spec, secret references already resolved. */
   options: unknown;
   fetch?: typeof fetch;
   /** Initial plugin store, e.g. a refresh token for a plugin that needs a sign-in. */

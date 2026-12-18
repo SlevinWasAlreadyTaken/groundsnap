@@ -1,0 +1,56 @@
+# GroundSnap Helm chart. The application's configuration is the same YAML as under Docker Compose
+# (docs/configuration.md): put its documents under `config`. They are written to a ConfigMap and
+# mounted at /config. Secrets stay out of values: reference them with valueFrom (env or file).
+
+image:
+  repository: ghcr.io/slevinwasalreadytaken/groundsnap
+  tag: main
+  pullPolicy: IfNotPresent
+imagePullSecrets: []        # e.g. [{ name: ghcr }] for the private registry
+
+# GroundSnap configuration documents (kind Server, Calendar, Feed). One Server is required.
+config:
+  - apiVersion: groundsnap.dev/v1alpha1
+    kind: Server
+    metadata:
+      name: groundsnap
+    spec:
+      publicUrl: http://localhost:8080
+      owner:
+        password:
+          valueFrom: { file: /run/secrets/groundsnap/owner_password }
+
+# A Secret you create (kubectl create secret, External Secrets, Sealed Secrets...).
+secrets:
+  # Mounted as files at /run/secrets/groundsnap/<key>: refer to them with valueFrom.file.
+  mountSecret: groundsnap-secrets
+  # Optional: a Secret whose keys become environment variables, for valueFrom.env.
+  envFromSecret: ""
+
+persistence:
+  size: 1Gi
+  storageClass: ""          # empty: the cluster default (k3s: local-path)
+
+service:
+  port: 8080
+
+ingress:
+  enabled: false
+  className: traefik        # k3s's default ingress controller
+  host: groundsnap.example.com
+  tls: []                   # e.g. [{ secretName: groundsnap-tls, hosts: [groundsnap.example.com] }]
+  annotations: {}
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 512Mi }
+
+# Optional: icloudpd next to the hub, its photo folder mounted read-only at /photos in the hub.
+# Single node: both pods share a ReadWriteOnce volume.
+icloudpd:
+  enabled: false
+  image: icloudpd/icloudpd:latest
+  # Secret key holding the Apple ID (in secrets.mountSecret).
+  usernameKey: icloud_username
+  timezone: Europe/Paris
+  photosSize: 50Gi

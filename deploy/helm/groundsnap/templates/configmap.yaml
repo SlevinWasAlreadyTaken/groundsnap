@@ -1,0 +1,17 @@
+{{- $servers := 0 }}
+{{- range .Values.config }}{{ if eq .kind "Server" }}{{ $servers = add1 $servers }}{{ end }}{{ end }}
+{{- if ne $servers 1 }}{{ fail "values.config must hold exactly one document of kind Server" }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "groundsnap.name" . }}-config
+  labels:
+    {{- include "groundsnap.labels" . | nindent 4 }}
+data:
+  groundsnap.yaml: |
+    {{- range $i, $doc := .Values.config }}
+    {{- if $i }}
+    ---
+    {{- end }}
+    {{- toYaml $doc | nindent 4 }}
+    {{- end }}

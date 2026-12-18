@@ -1,0 +1,18 @@
+# Configuration used by CI (Compose smoke test, Kind deployment). Test secrets only.
+apiVersion: groundsnap.dev/v1alpha1
+kind: Server
+metadata:
+  name: groundsnap
+spec:
+  publicUrl: http://localhost:8080
+  owner:
+    password:
+      valueFrom: { file: /run/secrets/owner_password }
+  plugins:
+    - ./plugins/icloud-photos/index.ts
+  network:
+    listener: { port: 8090 }
+    identity:
+      wireguard:
+        peers:
+          - { name: ci-phone, address: 10.8.0.2 }

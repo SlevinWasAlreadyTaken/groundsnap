@@ -22,7 +22,8 @@ To be clear about privacy: once an AI reads data, it goes to that AI's provider,
 - Specification: [docs/spec.md](docs/spec.md)
 - Architecture and packages: [docs/architecture.md](docs/architecture.md)
 - Development, tests and CI: [docs/development.md](docs/development.md)
-- Deployment (Docker Compose, k3s): [docs/deploy/](docs/deploy/README.md)
+- Configuration (YAML): [docs/configuration.md](docs/configuration.md)
+- Deployment (Docker Compose, Helm): [docs/deploy/](docs/deploy/README.md)
 - Decisions: [docs/decisions/](docs/decisions/)
 
 ## Status
@@ -37,16 +38,17 @@ MVP in progress, single user:
 ## Run it
 
 ```sh
-cp .env.example .env                            # set OWNER_PASSWORD and the calendar feed URLs
-cp config/sources.example.json config/sources.json
+mkdir -p secrets && printf '%s' '<owner password, 12+ chars>' > secrets/owner_password
+cp .env.example .env                            # secrets your YAML reads from the environment
+cp config/groundsnap.example.yaml config/groundsnap.yaml   # then set publicUrl, calendars, feeds
 docker compose up -d --build                    # or, from source: npm install && npm run dev
 ```
 
-Docker Compose is the reference deployment; a single-node k3s setup is in [docs/deploy/k3s.md](docs/deploy/k3s.md).
+Docker Compose is the reference deployment; the Helm chart covers k3s and other clusters ([docs/deploy/](docs/deploy/README.md)). Configuration is declarative YAML, the same everywhere: [docs/configuration.md](docs/configuration.md).
 
 Then open `http://localhost:8080/admin` and sign in with the owner password.
 
-**Connect Claude.** In Claude, add a custom connector with the URL `<PUBLIC_URL>/mcp`. Claude registers itself, your browser opens GroundSnap's consent page, and you choose what Claude may read. Claude needs to reach the server, so `PUBLIC_URL` must be an https address it can open (for example a Tailscale Funnel or Cloudflare Tunnel URL).
+**Connect Claude.** In Claude, add a custom connector with the URL `<publicUrl>/mcp`. Claude registers itself, your browser opens GroundSnap's consent page, and you choose what Claude may read. Claude needs to reach the server, so `publicUrl` must be an https address it can open (for example a Tailscale Funnel or Cloudflare Tunnel URL).
 
 **Connect a widget or a screen.** Widgets cannot open a sign-in page, so create a *device token* on the admin page (for example "iPhone widget", scope `widgets:read`). It is shown once. Then:
 
@@ -54,7 +56,7 @@ Then open `http://localhost:8080/admin` and sign in with the owner password.
 curl -H "Authorization: Bearer gs_dt_..." localhost:8080/widgets/agenda-today/data
 ```
 
-A widget that cannot hold a token (a Claude iPhone widget) reaches GroundSnap through Tailscale instead: you allow your Tailscale login on the admin page ([docs/setup/tailscale.md](docs/setup/tailscale.md)).
+A widget that cannot hold a token (a Claude iPhone widget) reaches GroundSnap through your private network instead, Tailscale or WireGuard: you allow the device on the admin page ([docs/setup/network-access.md](docs/setup/network-access.md)).
 
 Every client, device token and Tailscale device can be revoked from the admin page, and every call is logged there.
 
@@ -78,6 +80,7 @@ Layout:
 | `packages/plugin-api` | Plugin contract, helpers, contract test kit |
 | `packages/server` | HTTP, MCP, OAuth, storage, plugin host |
 | `plugins/<id>` | One adapter per folder, each with its contract test |
-| `deploy/` | Dockerfile, Docker Compose, Kubernetes (k3s, Kind), CI smoke test |
+| `deploy/` | Dockerfile, Docker Compose, Helm chart, CI configs and smoke test |
+| `config/` | Example configuration and its JSON Schema ([docs/configuration.md](docs/configuration.md)) |
 
 Details: [docs/development.md](docs/development.md).

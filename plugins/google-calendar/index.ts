@@ -5,7 +5,7 @@
  *
  * - Pull: events in the sync window, recurring events expanded (events.list, singleEvents=true),
  *   at each calendar sync (SYNC_INTERVAL_MINUTES).
- * - Push (optional): with a webhookSecret and an https PUBLIC_URL, each sync also keeps a Google
+ * - Push (optional): with a webhookSecret and an https publicUrl, each sync also keeps a Google
  *   "watch" channel open (renewed before it expires). Google's notification carries no event data,
  *   only "something changed", so the server answers it by re-syncing this calendar.
  *
@@ -205,7 +205,7 @@ export default definePlugin({
 
   setup: oauthSetup<Options>(GOOGLE, async (_instance, ctx) => {
     if (!ctx.webhook) return "Pull only (no webhookSecret).";
-    if (ctx.publicUrl.protocol !== "https:") return "Pull only: Google push needs an https PUBLIC_URL.";
+    if (ctx.publicUrl.protocol !== "https:") return "Pull only: Google push needs an https publicUrl.";
     const error = await ctx.store.get("watch_error");
     if (error) return `Push failed, pull still works: ${error}`;
     const expires = Number((await ctx.store.get("watch_expiration")) ?? 0);

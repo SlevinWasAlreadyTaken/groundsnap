@@ -23,7 +23,9 @@
     "test": "vitest run",
     "test:contract": "vitest run --project contract",
     "dev": "tsx watch --conditions=groundsnap-source packages/server/src/main.ts",
-    "start": "node packages/server/dist/main.js"
+    "start": "node packages/server/dist/main.js",
+    "config:schema": "tsx --conditions=groundsnap-source packages/server/scripts/config-schema.ts",
+    "config:check": "tsx --conditions=groundsnap-source packages/server/scripts/config-check.ts"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
